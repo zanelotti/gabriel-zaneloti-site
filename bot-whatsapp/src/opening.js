@@ -4,14 +4,16 @@
  * (ASSISTENTE_NOME) como assistente do Gabriel, e não como se fosse o próprio Gabriel.
  *
  * IMPORTANTE: o site NÃO mostra mais o resultado do cálculo ao visitante. Por isso a abertura NÃO cita nenhum valor
- * (INSS, economia, honorário): ela só confirma a metragem e o prazo da obra. Os números aparecem depois, na simulação enviada na conversa.
+ * (INSS, economia, honorário). Ela NUNCA pede para a pessoa confirmar os dados (pedido do Gabriel, 29/11: o cliente já mandou os dados,
+ * perguntar de novo é esquisito). Quando há simulação com economia, o PDF vai logo depois da abertura (bot.js).
  *
  * Regras de conteúdo (alinhadas com o Gabriel): nada de "só paga se economizar",
  * sem mencionar honorários na abertura, e sem as palavras "legal", "direito" ou "advogado"
  * (nem "jurídico" fora de "pessoa jurídica").
  */
 import { montarAberturaEbook, ehLeadExterno } from './origem.js';
-import { formatarArea, leadValorAlto, primeiroNomePessoa, regimeApuracao } from './util.js';
+import { formatarArea, leadValorAlto, obraEmAndamento, primeiroNomePessoa, regimeApuracao } from './util.js';
+import { precisaExplicarNumeros } from './guards.js';
 
 /** "2023-03-01" -> "03/2023" */
 function mesAno(iso) {
@@ -19,15 +21,20 @@ function mesAno(iso) {
   return m ? `${m[2]}/${m[1]}` : '';
 }
 
-/** Pergunta de confirmação da metragem e do prazo da obra (o papel do bot é só confirmar os dados básicos e passar a simulação). */
-function pedidoDeConfirmacao(lead) {
+/**
+ * A ÚNICA pergunta de diagnóstico (passo 2 da estratégia de venda), que já leva ao contrato.
+ * Obra em andamento ou que vai começar: CNO. Obra concluída: para que ela precisa da CND.
+ */
+export function perguntaDaObra(lead) {
+  return obraEmAndamento(lead) ? 'A obra já tem CNO aberto ou ainda vai abrir?' : 'Você vai precisar da CND para averbar a obra, vender ou financiar o imóvel?';
+}
+
+/** Fecho da abertura: nunca pede confirmação do que a pessoa já informou. Só pede a metragem/prazo se eles NÃO vieram. */
+function fechoDaAbertura(lead) {
   const area = Number(lead.area_principal) + (Number(lead.area_piscina) > 0 ? Number(lead.area_piscina) : 0);
   const inicio = mesAno(lead.data_inicio);
-  const fim = mesAno(lead.data_fim);
-  if (Number.isFinite(area) && area > 0 && inicio) {
-    return `Só para confirmar: a obra tem ${formatarArea(area)}, com início em ${inicio} ${fim ? `e término em ${fim}` : 'e ainda em andamento'}. Está certo?`;
-  }
-  return 'Para fazer a sua simulação, me confirma a metragem da obra e o prazo (mês e ano de início e de término)?';
+  if (Number.isFinite(area) && area > 0 && inicio) return perguntaDaObra(lead);
+  return 'Para fazer a sua simulação, me passa a metragem da obra e o prazo (mês e ano de início e de término)?';
 }
 
 export function montarAbertura(lead, nomeAssistente = 'Lia', config = {}) {
@@ -53,19 +60,20 @@ export function montarAbertura(lead, nomeAssistente = 'Lia', config = {}) {
 
   if (isPJ) {
     variante = 'PJ';
-    corpo = `Recebi os dados da obra da sua empresa pelo site. Para obra em nome de empresa o caminho de redução é outro, e eu te explico como funciona. ${pedidoDeConfirmacao(lead)}`;
+    corpo = `Recebi os dados da obra da sua empresa pelo site. Para obra em nome de empresa o caminho de redução é outro, e eu te explico como funciona. ${fechoDaAbertura(lead)}`;
   } else if (gfipAnterior) {
     variante = 'Obra antes de 10/2021';
-    corpo = `Recebi os dados ${obra} pelo site. Obra iniciada antes de 2021 tem um cálculo diferente, com regras próprias de redução. ${pedidoDeConfirmacao(lead)}`;
+    corpo = `Recebi os dados ${obra} pelo site. Obra iniciada antes de 2021 tem um cálculo diferente, com regras próprias de redução. ${fechoDaAbertura(lead)}`;
   } else if (semCalculo) {
     variante = 'Sem estimativa automática';
-    corpo = `Recebi os dados ${obra} pelo site e vou preparar a sua simulação. ${pedidoDeConfirmacao(lead)}`;
-  } else if (valorAlto) {
-    variante = 'Valor alto';
-    corpo = `Recebi os dados da sua obra pelo site e vou preparar a sua simulação. ${pedidoDeConfirmacao(lead)}`;
+    corpo = `Recebi os dados ${obra} pelo site. ${fechoDaAbertura(lead)}`;
+  } else if (precisaExplicarNumeros(lead)) {
+    // Com economia: a simulação em PDF vai logo em seguida (bot.js), sem pedir para confirmar nada.
+    variante = valorAlto ? 'Valor alto' : 'Padrão';
+    corpo = 'Recebi os dados da sua obra pelo site e já preparei a sua simulação. Vou te mandar agora em PDF.';
   } else {
-    variante = 'Padrão';
-    corpo = `Recebi os dados da sua obra pelo site e vou preparar a sua simulação. ${pedidoDeConfirmacao(lead)}`;
+    variante = valorAlto ? 'Valor alto' : 'Padrão';
+    corpo = `Recebi os dados da sua obra pelo site. ${fechoDaAbertura(lead)}`;
   }
 
   return { variante, texto: `${saudacao} ${corpo}` };

@@ -47,6 +47,9 @@ export const config = {
   // MODO_TESTE=1 escreve no console o que enviaria, sem enviar nada no WhatsApp.
   modoTeste: process.env.MODO_TESTE === '1',
 
+  // Lead da calculadora com economia: o PDF da simulação vai logo depois da abertura, sem pedir confirmação (Gabriel, 29/11). PDF_NA_ABERTURA=0 desliga.
+  pdfNaAbertura: process.env.PDF_NA_ABERTURA !== '0',
+
   arquivoParar: process.env.ARQUIVO_PARAR || 'PARAR.txt',
 
   // Nome do assistente nas conversas (aparece na primeira mensagem).

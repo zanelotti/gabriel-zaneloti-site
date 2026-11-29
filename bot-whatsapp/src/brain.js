@@ -118,7 +118,7 @@ export const FERRAMENTA_SIMULACAO = {
 const FERRAMENTA_PDF = {
   name: 'enviar_simulacao_pdf',
   description:
-    'Envia à pessoa, no WhatsApp, o PDF com a simulação da obra (INSS sem planejamento, com planejamento, economia e parcelamento). É ASSIM que você mostra a simulação: use quando ela confirmar a metragem e o prazo. Nunca escreva os números na conversa no lugar do PDF.',
+    'Envia à pessoa, no WhatsApp, o PDF com a simulação da obra (INSS sem planejamento, com planejamento, economia e parcelamento). É ASSIM que você mostra a simulação: use direto, sem pedir para ela confirmar os dados (se já foi enviado, a ferramenta avisa). Nunca escreva os números na conversa no lugar do PDF.',
   input_schema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
@@ -201,8 +201,8 @@ export function anexarArquivos(messages, anexos = []) {
   const textoOriginal = typeof ultima.content === 'string' ? ultima.content : '';
   const nota =
     `[Nota do sistema: acima estão ${anexos.length === 1 ? 'o arquivo' : `os ${anexos.length} arquivos`} (foto/PDF) que a pessoa acabou de mandar. ` +
-    'LEIA o conteúdo. NUNCA diga que só consegue ler texto. Use o que estiver legível para confirmar os dados da obra (área em m², datas de início e término, se é pessoa física ou empresa, habite-se, alvará, CNO): ' +
-    'diga em poucas palavras o que você identificou e peça para a pessoa confirmar antes de usar esses números na simulação. Se não der para ler ou não tiver relação com a obra, diga isso em uma frase e peça a informação por escrito. ' +
+    'LEIA o conteúdo. NUNCA diga que só consegue ler texto. Use o que estiver legível como dados da obra (área em m², datas de início e término, se é pessoa física ou empresa, habite-se, alvará, CNO): ' +
+    'use direto, sem pedir para a pessoa confirmar o que está no documento (no máximo diga em poucas palavras o que você identificou). Se não der para ler ou não tiver relação com a obra, diga isso em uma frase e peça a informação por escrito. ' +
     'NÃO repita CPF, RG, endereço completo ou outros dados pessoais do documento.]';
   ultima.content = [...blocos, { type: 'text', text: textoOriginal ? `${textoOriginal}\n\n${nota}` : nota }];
   return messages;

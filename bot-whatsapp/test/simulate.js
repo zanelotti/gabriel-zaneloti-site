@@ -52,6 +52,7 @@ const config = {
   economiaMinParaReuniao: 5000,
   listaTeste: [],
   assistenteNome: 'Lia',
+  pdfNaAbertura: false, // os testes antigos contam as mensagens depois só da abertura; os testes da v53 ligam
 };
 
 // --------------------------------------------------------------------------- simulações
@@ -1513,27 +1514,30 @@ await teste('chamada ao Claude desliga o pensamento; se a API recusar o parâmet
 
 console.log('\nAbertura sem números (o site não mostra mais o resultado)');
 
-await teste('abertura: apresenta a Lia, diz que vai preparar a simulação e confirma metragem e prazo, sem nenhum número do cálculo', () => {
+await teste('abertura: apresenta a Lia, diz que já preparou a simulação e NÃO pede para confirmar nada (v53)', () => {
   const l = lead({ area_principal: 180, data_inicio: '2023-03-01', data_fim: null, inss_estimado: 16760, valor_apos_reducao: 9311, economia_estimada: 7449, percentual_reducao: 44.4 });
   const a = montarAbertura(l, 'Lia');
   assert.equal(a.variante, 'Padrão');
   const t = a.texto.replace(/\u00a0/g, ' ');
   assert.match(t, /^Oi, Maria, tudo bem\? Aqui é Lia, assistente do Gabriel Zaneloti/);
-  assert.match(t, /vou preparar a sua simulação/);
-  assert.match(t, /Só para confirmar: a obra tem 180 m², com início em 03\/2023/);
-  assert.match(t, /Está certo\?$/);
+  assert.match(t, /já preparei a sua simulação\. Vou te mandar agora em PDF\.$/);
+  assert.doesNotMatch(t, /confirm|Está certo/i);
   assert.equal(validarSaida(a.texto, l).ok, true, 'passa nas travas');
   assert.doesNotMatch(a.texto, /honor[aá]rio|12%|R\$|parcel|reuni[aã]o/i);
 });
 
-await teste('abertura nunca traz valores nem parcelamento, para economia pequena, média ou grande, e sempre termina confirmando os dados', () => {
-  for (const eco of [3000, 9000, 11000, 40000]) {
-    const l = lead({ inss_estimado: eco * 2, valor_apos_reducao: eco, economia_estimada: eco, percentual_reducao: 50 });
+await teste('abertura nunca traz valores nem parcelamento e nunca pede confirmação, em nenhuma variante (v53)', () => {
+  const casos = [3000, 9000, 11000, 40000].map((eco) => lead({ inss_estimado: eco * 2, valor_apos_reducao: eco, economia_estimada: eco, percentual_reducao: 50 }));
+  casos.push(lead({ responsavel: 'PJ' }), lead({ data_inicio: '2018-02-01' }), lead({ inss_estimado: null, economia_estimada: null }), lead({ data_fim: '2030-01-01', inss_estimado: null, economia_estimada: null }));
+  for (const l of casos) {
     const a = montarAbertura(l, 'Lia', config);
-    assert.doesNotMatch(a.texto, /R\$|\d+%|simulou|parcel|60 vezes/i, `economia ${eco}`);
-    assert.match(a.texto, /Só para confirmar/);
-    assert.equal(validarSaida(a.texto, l).ok, true);
+    assert.doesNotMatch(a.texto, /R\$|\d+%|simulou|parcel|60 vezes/i, a.texto);
+    assert.doesNotMatch(a.texto, /confirm|Está certo|é isso mesmo/i, a.texto);
+    assert.equal(validarSaida(a.texto, l).ok, true, a.texto);
   }
+  assert.match(montarAbertura(lead({ data_inicio: '2018-02-01' }), 'Lia').texto, /CND para averbar/, 'obra concluída: pergunta da CND');
+  assert.match(montarAbertura(lead({ data_fim: '2030-01-01', inss_estimado: null, economia_estimada: null }), 'Lia').texto, /CNO aberto/, 'obra em andamento: pergunta do CNO');
+  assert.match(montarAbertura(lead({ area_principal: null, inss_estimado: null, economia_estimada: null }), 'Lia').texto, /me passa a metragem/, 'sem metragem: pede (não confirma)');
 });
 
 await teste('empresa nunca recebe valores na abertura', () => {
@@ -1541,13 +1545,13 @@ await teste('empresa nunca recebe valores na abertura', () => {
   assert.doesNotMatch(a.texto, /R\$/);
 });
 
-await teste('a área na abertura soma a principal com a complementar; o prompt traz a área total', () => {
+await teste('a área na abertura (obra antiga) soma a principal com a complementar; o prompt traz a área total', () => {
   const l = lead({ area_principal: 180, area_piscina: 20, inss_estimado: 15542, valor_apos_reducao: 5758, economia_estimada: 9784, percentual_reducao: 63 });
-  const a = montarAbertura(l, 'Lia');
-  assert.match(a.texto, /a obra tem 200 m²/);
+  const a = montarAbertura(lead({ area_principal: 180, area_piscina: 20, data_inicio: '2018-02-01' }), 'Lia');
+  assert.match(a.texto, /da obra de 200 m²/);
   assert.match(montarSistema(l, config), /Área total \(principal \+ complementar\): 200 m²/);
-  const sem = montarAbertura(lead({ area_principal: 180, area_piscina: null }), 'Lia');
-  assert.match(sem.texto, /a obra tem 180 m²/);
+  const sem = montarAbertura(lead({ area_principal: 180, area_piscina: null, data_inicio: '2018-02-01' }), 'Lia');
+  assert.match(sem.texto, /da obra de 180 m²/);
   assert.doesNotMatch(montarSistema(lead({ area_principal: 180, area_piscina: null }), config), /Área total/);
 });
 
@@ -3539,6 +3543,69 @@ await teste('investimento: "Mostrar o investimento" mostra o preço na hora e nu
   assert.deepEqual(tirarPerguntasRepetidas(['Nós cuidamos de tudo.', convite], hist), ['Nós cuidamos de tudo.']);
   assert.deepEqual(tirarPerguntasRepetidas(['Certo. A obra já tem CNO?'], hist), ['Certo. A obra já tem CNO?'], 'pergunta nova fica');
   void ok;
+});
+
+// ---------- v53: a Lia nunca pede para o cliente confirmar os dados (Gabriel, 29/11) ----------
+console.log('\nSem pedir confirmação de dados (v53)');
+
+await teste('lead da calculadora com economia: abertura, PDF, economia e a pergunta da obra saem juntos, sem pedir confirmação', async () => {
+  const ctx = montar({ cfg: { pdfNaAbertura: true } });
+  const l = lead({ data_fim: '2024-06-01' });
+  await abrir(ctx, l);
+  ctx.bot.pararTimers();
+  const textos = ctx.wa.enviados.map((m) => m.texto);
+  assert.equal(ctx.wa.arquivos.length, 1, 'PDF enviado logo depois da abertura');
+  assert.equal(ctx.wa.arquivos[0].depoisDe, 1, 'o PDF vem logo depois da abertura');
+  assert.match(textos[0], /Vou te mandar agora em PDF/);
+  assert.match(textos.join(' '), /cai 52%/);
+  assert.match(textos.at(-1), /CND para averbar/);
+  for (const t of textos) assert.doesNotMatch(t, /confirm|Está certo|é isso mesmo|R\$/i, t);
+});
+
+await teste('cliente que mandou os dados pela tela final da simulação recebe o PDF direto, sem "só para confirmar" (caso 29/11)', async () => {
+  const ctx = montar({ cfg: { pdfNaAbertura: true } });
+  const l = lead({ nome: 'Marcele Motta', whatsapp: '(21) 98888-7777', data_fim: '2024-06-01' });
+  ctx.store.leads.set(l.id, l);
+  await chegou(ctx, msgCalculadora('Marcele Motta'));
+  ctx.bot.pararTimers();
+  assert.equal(ctx.wa.arquivos.length, 1, 'mandou o PDF');
+  for (const m of ctx.wa.enviados) assert.doesNotMatch(m.texto, /confirm|Está certo/i, m.texto);
+});
+
+await teste('obra em andamento: a pergunta depois do PDF é a do CNO; sem economia, nada de PDF na abertura', async () => {
+  const ctx = montar({ cfg: { pdfNaAbertura: true } });
+  await abrir(ctx, lead({ data_fim: '2030-01-01' }));
+  assert.match(ctx.wa.enviados.at(-1).texto, /CNO aberto/);
+  const ctx2 = montar({ cfg: { pdfNaAbertura: true } });
+  await abrir(ctx2, lead({ data_inicio: '2018-02-01', economia_estimada: null, percentual_reducao: null }));
+  ctx.bot.pararTimers();
+  ctx2.bot.pararTimers();
+  assert.equal(ctx2.wa.arquivos.length, 0);
+  assert.equal(ctx2.wa.enviados.length, 1, 'só a abertura');
+});
+
+await teste('trava: bloqueia pedido de confirmação de dados, mas deixa a confirmação de agendamento', () => {
+  const l = lead();
+  for (const t of [
+    'Só para confirmar: a obra tem 180 m², com início em 03/2023. Está certo?',
+    'Me confirma a metragem da obra?',
+    'Pode confirmar as datas de início e término?',
+    'Você poderia me confirmar o prazo?',
+    'Então são 120 m², é isso mesmo?',
+    'Confirma pra mim os dados da obra?',
+  ]) assert.equal(validarSaida(t, l).ok, false, t);
+  for (const t of ['Deixei marcado e você vai receber a confirmação por e-mail.', 'Pronto, consultoria marcada para terça às 15h.', 'Te mandei a simulação da sua obra em PDF.']) {
+    assert.equal(validarSaida(t, l).ok, true, `${t}: ${validarSaida(t, l).motivo}`);
+  }
+});
+
+await teste('instruções da Lia: nenhuma manda confirmar metragem/prazo e todas proíbem pedir confirmação', () => {
+  const calc = montarSistema(lead(), config);
+  assert.doesNotMatch(calc, /Só para confirmar|Quando ela CONFIRMAR|EXCETO confirmar|CONFIRME esses dois/);
+  assert.match(calc, /NUNCA peça para ela confirmar/);
+  const externo = montarSistema(lead({ id: 'wa-site-1', origem: 'topo', inss_estimado: null, economia_estimada: null, area_principal: null, data_inicio: null }), config);
+  assert.doesNotMatch(externo, /CONFIRME esses dois/);
+  assert.match(roteiroDaOrigem('topo'), /NUNCA peça para ela confirmar o que já escreveu/);
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

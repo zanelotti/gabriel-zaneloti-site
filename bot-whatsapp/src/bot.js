@@ -12,8 +12,8 @@
  */
 import { COLUNAS_COM_ACOMPANHAMENTO, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
-import { dividirMensagens, pediuParar, validarSaida } from './guards.js';
-import { montarAbertura } from './opening.js';
+import { dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
+import { montarAbertura, perguntaDaObra } from './opening.js';
 import { detectarOrigemSite, ehLeadExterno, idLeadEbook, montarBoasVindas, novoIdLeadExterno, origemDoLead, rotuloDaOrigem } from './origem.js';
 import { gerarPdfSimulacao, MARCA_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from './pdf-simulacao.js';
 import { camposDoLead, montarEmailSimulacao, montarMensagemSimulacao, normalizarEntrada, simular } from './simulacao.js';
@@ -258,6 +258,29 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     }
     await store.atualizarLead(lead.id, { status: 'contatado', nota: `Abertura enviada pelo bot (${abertura.variante}).` });
     log.info(`[bot] abertura enviada para ${lead.nome || lead.id} (${abertura.variante})`);
+    await mandarSimulacaoNaAbertura(conversa, lead);
+  }
+
+  /**
+   * Lead da calculadora com economia: logo depois da abertura vai o PDF, a economia em % e a pergunta da obra, SEM pedir
+   * para a pessoa confirmar os dados (pedido do Gabriel, 29/11: ela já mandou os dados, confirmar de novo é esquisito).
+   * Se o PDF falhar, não manda mais nada: a Lia manda pelo caminho normal quando a pessoa responder.
+   */
+  async function mandarSimulacaoNaAbertura(conversa, lead) {
+    if (config.pdfNaAbertura === false || ehLeadExterno(lead) || !precisaExplicarNumeros(lead)) return;
+    const sim = simulacaoDoLead(lead);
+    if (!sim) return;
+    const nome = primeiroNomePessoa(lead.nome) || '';
+    const foi = await enviarPdfSimulacao(conversa, { nome, ...sim });
+    if (!foi) return;
+    const n = await enviarMensagensDaEconomia(conversa, { nome, r: sim.r });
+    const texto = n ? perguntaDaObra(lead) : `Te mandei a simulação da sua obra em PDF. ${perguntaDaObra(lead)}`;
+    try {
+      if (validarSaida(texto, lead).ok) await enviar(conversa, texto);
+      await store.atualizarLead(lead.id, { nota: 'Simulação em PDF enviada logo depois da abertura (sem pedir confirmação dos dados).' });
+    } catch (e) {
+      log.warn(`[bot] não consegui mandar a pergunta depois do PDF: ${e.message}`);
+    }
   }
 
   /**
