@@ -10,7 +10,7 @@
  *      Claude e envia. O Claude pode agendar a consultoria, passar para o Gabriel ou encerrar.
  *   4. Se o Gabriel responder à mão numa conversa, o bot se cala nela.
  */
-import { COLUNAS_COM_ACOMPANHAMENTO, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
+import { COLUNAS_COM_ACOMPANHAMENTO, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
 import { dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
@@ -322,6 +322,8 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       if (!nivel || followupsFeitos.has(chaveFollowup)) continue;
       const lead = await store.leadPorId(c.lead_id);
       if (!lead || !COLUNAS_COM_ACOMPANHAMENTO.includes(lead.status || 'novo')) continue; // Agendamento, Fechado e Perdido: não insiste
+      // Obra que ainda vai começar: depois de 2 lembretes, o próximo só sai 15 dias antes do início.
+      if (segurarAteOInicio({ lead, nivelAtual: c.followup_nivel ?? 0, agora: agora.getTime() })) continue;
       // Mesmo telefone em outra conversa (lead repetido)? Quem manda é a conversa mais nova: se o Gabriel assumiu ou o lead já respondeu
       // lá, esta aqui (velha, só com mensagens do bot) não pode mandar acompanhamento nenhum. Fecha esta e segue.
       const principal = await store.conversaPorTelefone(c.telefone);
@@ -346,7 +348,25 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       }
       const economiaTxt = Number(lead?.economia_estimada) > 0 ? formatarReaisInteiros(lead.economia_estimada) : '';
       const economiaApresentada = Boolean(economiaTxt) && historico.some((m) => m.direcao !== 'lead' && String(m.texto || '').includes(economiaTxt));
-      const texto = montarFollowup({ lead, nivel, respondeuAntes: historico.some((m) => m.direcao === 'lead'), nomeContato: c.nome_contato || '', economiaApresentada });
+      const pronto = () => montarFollowup({ lead, nivel, respondeuAntes: historico.some((m) => m.direcao === 'lead'), nomeContato: c.nome_contato || '', economiaApresentada });
+      let texto;
+      if (nivel === MAX_FOLLOWUPS) texto = pronto(); // último: "você desistiu?" com a porta aberta
+      else if (NIVEIS_DESISTIU.includes(nivel)) texto = msgDesistiuCurta({ lead, nomeContato: c.nome_contato || '' });
+      else {
+        // v55: a Lia escreve o lembrete a partir da conversa (retoma o ponto em que parou). Se não der, vai o pronto.
+        const g = cerebro.gerarAcompanhamento ? await cerebro.gerarAcompanhamento({ lead, historico, nivel, nomeContato: c.nome_contato || '', log }) : null;
+        if (g?.parar) {
+          try {
+            await store.registrarFollowup(c.id, MAX_FOLLOWUPS);
+            await store.atualizarLead(lead.id, { nota: `A Lia parou o acompanhamento: ${g.parar}.` });
+          } catch (e) {
+            log.warn(`[bot] não consegui encerrar o acompanhamento: ${e.message}`);
+          }
+          log.info(`[bot] acompanhamento encerrado para ${lead.nome || lead.id}: ${g.parar}`);
+          continue;
+        }
+        texto = g?.texto || pronto();
+      }
       const v = validarSaida(texto, lead);
       if (!v.ok) {
         log.error(`[bot] acompanhamento bloqueado (${v.motivo})`);

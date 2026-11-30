@@ -11,6 +11,7 @@ import { MARCA_PDF } from './pdf-simulacao.js';
 import { formatarAprendidos } from './aprendizado.js';
 import { ehLeadExterno } from './origem.js';
 import { montarSistema } from './prompt.js';
+import { historicoParaAcompanhamento, instrucoesDoAcompanhamento } from './acompanhamento.js';
 import { criarChamador, mensagemDadosContrato, mensagemInvestimento, primeiroNome, primeiroNomePessoa } from './util.js';
 
 export const FERRAMENTAS = [
@@ -460,5 +461,33 @@ export function criarCerebro({ apiKey, modelo, config, client, conhecimento = { 
     };
   }
 
-  return { gerarResposta };
+  /**
+   * Lembrete de acompanhamento escrito a partir da conversa (v55). Chamada pequena: sem ferramentas e sem o conhecimento inteiro.
+   * @returns {Promise<{texto?: string, parar?: string} | null>} null = não deu (usa o lembrete pronto)
+   */
+  async function gerarAcompanhamento({ lead, historico, nivel, nomeContato = '', log = console }) {
+    try {
+      const resp = await chamar({
+        model: modelo,
+        max_tokens: 300,
+        system: instrucoesDoAcompanhamento({ lead, nivel, nomeContato, assistente: config?.assistenteNome || 'Lia' }),
+        messages: [{ role: 'user', content: `CONVERSA:\n${historicoParaAcompanhamento(historico)}\n\nEscreva o lembrete.` }],
+      });
+      const texto = (resp.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim().replace(/^["“]|["”]$/g, '');
+      if (!texto) return null;
+      if (/^PARAR\b/i.test(texto)) return { parar: texto.replace(/^PARAR\W*/i, '').slice(0, 200) || 'a pessoa não quer seguir' };
+      if (/seria absurdo/i.test(texto) || muitoLonga(texto)) return null;
+      const v = validarSaida(texto, lead);
+      if (!v.ok) {
+        log.warn?.(`[acompanhamento] lembrete escrito pela Lia bloqueado (${v.motivo}); vai o pronto.`);
+        return null;
+      }
+      return { texto };
+    } catch (e) {
+      log.warn?.(`[acompanhamento] não consegui escrever o lembrete: ${e.message}`);
+      return null;
+    }
+  }
+
+  return { gerarResposta, gerarAcompanhamento };
 }

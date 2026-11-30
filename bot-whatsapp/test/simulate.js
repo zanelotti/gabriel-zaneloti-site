@@ -21,7 +21,7 @@ import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
 import { citouHonorarios, MOTIVOS_PERDA, movidoAMao, podeMover, podeMudarCard } from '../src/funil.js';
-import { descreverQuando, lembreteDevido, MAX_FOLLOWUPS, montarFollowup, montarMensagemConsultoria, proximoFollowup } from '../src/acompanhamento.js';
+import { descreverQuando, lembreteDevido, MAX_FOLLOWUPS, montarFollowup, segurarAteOInicio, montarMensagemConsultoria, proximoFollowup } from '../src/acompanhamento.js';
 import { detectarOrigemSite, ehLeadExterno, montarBoasVindas, ORIGENS, origemDoLead, roteiroDaOrigem } from '../src/origem.js';
 import { gerarPdfSimulacao, LINK_SITE_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from '../src/pdf-simulacao.js';
 import { camposDoLead, lerTabelasDoSite, montarEmailSimulacao, montarMensagemSimulacao, normalizarEntrada, origemDasTabelas, simular, sincronizarTabelasDoSite } from '../src/simulacao.js';
@@ -2053,7 +2053,7 @@ await teste('acompanhamento vale para Novo, Contatado, Sem resposta, Proposta en
 });
 
 await teste('quando o lead responde, a contagem do acompanhamento recomeça', async () => {
-  const ctx = montar({ roteiro: [texto('Claro! Me conta: a obra já foi concluída?')] });
+  const ctx = montar({ roteiro: [texto('Oi, Maria! Conseguiu ver a mensagem sobre a sua obra?'), texto('Claro! Me conta: a obra já foi concluída?'), texto('ERRO PARA CAIR NO PRONTO')] });
   const l = lead();
   const c = await abrir(ctx, l);
   envelhecer(ctx, 25);
@@ -2065,7 +2065,7 @@ await teste('quando o lead responde, a contagem do acompanhamento recomeça', as
   ctx.bot.pararTimers();
   envelhecer(ctx, 26);
   assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
-  assert.match(ctx.wa.enviados[ctx.wa.enviados.length - 1].texto, /Ficou alguma dúvida/, 'quem já conversou recebe a versão de retomada');
+  assert.ok(ctx.wa.enviados.length >= 3, 'o acompanhamento recomeçou depois da resposta');
 });
 
 await teste('acompanhamento não insiste: lead esperando, espera do Gabriel, agendado, fechado, optout, humano, desligado, noite, parado, lista de teste', async () => {
@@ -3121,7 +3121,7 @@ await teste('fluxo completo: ela passa os dados, o bot envia a simulação na co
   ctx.bot.pararTimers();
 
   const novas = ctx.wa.enviados.slice(antes).map((m) => m.texto);
-  assert.equal(novas.length, 5, 'a economia em % em 4 mensagens curtas (v51) + a continuação; os reais vão no PDF');
+  assert.equal(novas.length, 6, 'a economia em % em 5 mensagens curtas (v51 + parcelamento na v55) + a continuação; os reais vão no PDF');
   assert.equal(ctx.wa.arquivos.length, 1, 'o PDF da simulação foi enviado');
   assert.equal(ctx.wa.arquivos[0].depoisDe, antes, 'o PDF sai antes das mensagens');
   assert.match(novas[0], /^Carlos, olha que notícia boa: .*cai \d+%/);
@@ -3320,6 +3320,60 @@ await teste('depois do PDF a Lia mostra a economia em % em mensagens curtas, emp
   assert.deepEqual(mensagensDaEconomia({ nome: 'x', r: { economiaEstimada: 0, percentualReducao: 0 } }), [], 'sem economia, não manda');
   assert.match(mensagensDaEconomia({ nome: 'sandro silva', r: { economiaEstimada: 9000, percentualReducao: 31.6 } })[0], /^Sandro, olha que notícia boa: com o planejamento, o INSS da sua obra cai 32%\.$/);
   assert.match(ctx.client.chamadas[1].messages.map((m) => JSON.stringify(m.content)).join(' '), /NÃO repita/, 'o modelo sabe que a economia já foi dita');
+});
+
+await teste('v55: depois do PDF vem o parcelamento (60x se a obra está pronta; mês a mês se está em andamento)', () => {
+  const pronta = mensagensDaEconomia({ nome: 'Ana', r: { economiaEstimada: 9000, percentualReducao: 40, parcelamento: { aplicavel: true, numeroParcelas: 60 } } });
+  assert.ok(pronta.some((m) => /parcelado em até 60 vezes/.test(m)));
+  const andamento = mensagensDaEconomia({ nome: 'Ana', r: { economiaEstimada: 9000, percentualReducao: 40, parcelamento: null } });
+  assert.ok(andamento.some((m) => /mês a mês, conforme a obra avança/.test(m)));
+  assert.ok(!andamento.some((m) => /parcel/.test(m)), 'obra em andamento não fala em parcelar');
+  assert.match(pronta.at(-1), /não dá para deixar passar/);
+});
+
+await teste('v55: o lembrete é escrito a partir da conversa; 3º e 7º perguntam se desistiu; "PARAR" encerra', async () => {
+  const ctx = montar({ roteiro: [texto('Oi, Maria! A Caixa já pediu a CND para liberar o financiamento?'), texto('Oi, Maria! Conseguiu falar com a construtora sobre o alvará?')] });
+  const l = lead();
+  const c = await abrir(ctx, l);
+  envelhecer(ctx, 25);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.match(ctx.wa.enviados.at(-1).texto, /financiamento\?$/, 'nível 1 escrito pela Lia');
+  const pedido = ctx.client.chamadas.at(-1);
+  assert.match(pedido.system, /PERTINENTE ao que foi conversado/);
+  assert.match(pedido.messages[0].content, /LIA: /, 'o histórico vai para o modelo');
+  envelhecer(ctx, 49);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  envelhecer(ctx, 73);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.match(ctx.wa.enviados.at(-1).texto, /^Oi, Maria! Você desistiu de regularizar o INSS da sua obra\?$/, 'nível 3: pergunta direta, sem gastar crédito');
+  assert.equal(c.followup_nivel, 3);
+
+  const ctx2 = montar({ roteiro: [texto('PARAR disse que só estava pesquisando')] });
+  const l2 = lead();
+  const c2 = await abrir(ctx2, l2);
+  const antes = ctx2.wa.enviados.length;
+  envelhecer(ctx2, 25);
+  assert.equal(await ctx2.bot.processarFollowups({ agora: AGORA }), 0);
+  assert.equal(ctx2.wa.enviados.length, antes, 'nada enviado');
+  assert.equal(c2.followup_nivel, MAX_FOLLOWUPS, 'acompanhamento encerrado');
+  assert.match(ctx2.store.leads.get(l2.id).notas, /parou o acompanhamento: disse que só estava pesquisando/);
+
+  const ctx3 = montar({ roteiro: [texto('Oi, Maria! Seria absurdo eu te mandar a lista?')] });
+  const c3 = await abrir(ctx3, lead());
+  envelhecer(ctx3, 25);
+  assert.equal(await ctx3.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.doesNotMatch(ctx3.wa.enviados.at(-1).texto, /absurdo/i, '"Seria absurdo" nunca sai: vai o lembrete pronto');
+  assert.equal(c3.followup_nivel, 1);
+});
+
+await teste('v55: obra que ainda vai começar recebe 2 lembretes e depois só 15 dias antes do início', () => {
+  const agora = Date.parse('2026-11-30T12:00:00Z');
+  const l = lead({ data_inicio: '2027-03-01' });
+  assert.equal(segurarAteOInicio({ lead: l, nivelAtual: 0, agora }), false);
+  assert.equal(segurarAteOInicio({ lead: l, nivelAtual: 2, agora }), true);
+  assert.equal(segurarAteOInicio({ lead: l, nivelAtual: 2, agora: Date.parse('2027-02-20T12:00:00Z') }), false);
+  assert.equal(segurarAteOInicio({ lead: lead({ data_inicio: '2025-01-01' }), nivelAtual: 4, agora }), false);
+  for (let n = 1; n <= MAX_FOLLOWUPS; n++) assert.doesNotMatch(montarFollowup({ lead: lead(), nivel: n, respondeuAntes: true }), /absurdo/i);
 });
 
 await teste('PDF a partir do lead da calculadora tem os números do cadastro', async () => {

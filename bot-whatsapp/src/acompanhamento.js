@@ -58,7 +58,7 @@ const MSG_DESISTIU = (oi) =>
 
 /**
  * Textos fixos, com as técnicas de negociação (Voss): rótulo ("Parece que..."), pergunta calibrada ("O que..."),
- * pergunta que convida ao "não" ("Seria absurdo...?", "Você é contra...?"), auditoria de acusações, aversão à perda
+ * pergunta que convida ao "não" ("Você é contra...?"; nunca "Seria absurdo", pedido do Gabriel), auditoria de acusações, aversão à perda
  * com fatos reais (sem a CND o imóvel não averba, não vende nem financia) e, no fim, "você desistiu?".
  * Nunca: "estimativa", "análise", "confirmar", "cerca de", percentual do honorário, valores que não estão no cadastro.
  *
@@ -84,7 +84,7 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
       case 2:
         return `${oi} Parece que alguma coisa ainda está travando a sua decisão. O que precisaria acontecer para você se sentir seguro em seguir com o Gabriel?`;
       case 3:
-        return `${oi} Seria absurdo eu já te mandar a lista de dados do contrato, só para você ter em mãos quando decidir?`;
+        return `${oi} Quer que eu já te mande a lista de dados do contrato, só para você ter em mãos quando decidir?`;
       case 4:
         return `${oi} Um ponto que pesa: enquanto o INSS da obra não é regularizado, o imóvel fica sem a CND, e sem ela não dá para averbar, vender nem financiar. O que falta para você decidir?`;
       case 5:
@@ -103,7 +103,7 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
     case 2:
       return `${oi} Um ponto que pesa: sem planejamento, a Receita calcula o INSS da obra pelo pior cenário, e sem a CND o imóvel não averba, não vende nem financia. O que falta para você decidir?`;
     case 3:
-      return `${oi} Parece que a correria da obra apertou a sua agenda. Seria absurdo eu te mostrar por aqui mesmo, em poucas mensagens, como a redução funciona no caso da sua obra?`;
+      return `${oi} Parece que a correria da obra apertou a sua agenda. Quer que eu te mostre por aqui mesmo, em poucas mensagens, como a redução funciona no caso da sua obra?`;
     case 4:
       return `${oi} Talvez você esteja pensando que é mais uma promessa de economia que não se sustenta. O Gabriel trabalha com contrato formal, tem nota 5,0 no Google e já economizou mais de 1 milhão de reais para os clientes. Você é contra eu te mostrar como isso funciona na sua obra?`;
     case 5:
@@ -111,6 +111,52 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
     default:
       return `${oi} Para eu não te incomodar à toa: regularizar o INSS da sua obra ainda está nos seus planos, ou já não faz sentido para você?`;
   }
+}
+
+/** Níveis em que a Lia pergunta direto se a pessoa desistiu (mensagem pronta, sem gastar crédito). */
+export const NIVEIS_DESISTIU = [3, MAX_FOLLOWUPS];
+
+export function msgDesistiuCurta({ lead, nomeContato = '' }) {
+  return `${saudacao(nomeDe(lead, nomeContato))} Você desistiu de regularizar o INSS da sua obra?`;
+}
+
+/** Quem fala no histórico, para o modelo que escreve o lembrete. */
+const QUEM = { lead: 'CLIENTE', bot: 'LIA', humano: 'GABRIEL' };
+
+/**
+ * Instruções para a Lia escrever o lembrete a partir da conversa (pedido do Gabriel, 30/11/2026: o lembrete pronto "Ficou alguma
+ * dúvida?" tinha 9% de resposta). Ela retoma o assunto em que a conversa parou e termina com UMA pergunta ligada a ele.
+ * Se a pessoa já disse que só estava pesquisando, que não tem obra, que foi engano ou que não quer, a resposta é só "PARAR".
+ */
+export function instrucoesDoAcompanhamento({ lead, nivel, nomeContato = '', assistente = 'Lia' }) {
+  const nome = nomeDe(lead, nomeContato);
+  return [
+    `Você é ${assistente}, assistente do Gabriel Zaneloti, especialista em redução de INSS de obra, conversando pelo WhatsApp.`,
+    `O cliente parou de responder. Este é o lembrete número ${nivel}. Escreva UMA mensagem curta (no máximo 2 frases, sem lista), começando com "${nome ? `Oi, ${nome}!` : 'Oi!'}".`,
+    'A mensagem tem de ser PERTINENTE ao que foi conversado: retome o ponto exato em que a conversa parou (a última pergunta sem resposta, um documento que ficou de mandar, o financiamento, a averbação, a venda, o prazo, a obra que vai começar, a economia que a simulação mostrou) e termine com UMA pergunta fácil de responder sobre esse ponto.',
+    'Se o Gabriel (GABRIEL) já tiver conversado, continue coerente com o que ele disse, falando dele na terceira pessoa.',
+    'Proibido: "Seria absurdo"; "Ficou alguma dúvida sobre o que conversamos"; "Um ponto que pesa"; cobrança ou culpa ("algum retorno", "não custa nada responder", "preciso de um retorno"); as palavras "estimativa", "cerca de", "aproximado", "análise", "analisar", "confirmar"; valor em reais que não esteja na conversa; honorário, se ainda não foi dito na conversa; repetir uma pergunta já feita com as mesmas palavras; prometer resultado.',
+    'Se o CLIENTE já disse que só estava pesquisando, que não tem obra, que o número está errado, que já resolveu com outra pessoa ou que não quer seguir, responda só a palavra PARAR seguida do motivo em poucas palavras.',
+    'Responda só com o texto da mensagem (ou PARAR ...), sem aspas e sem explicação.',
+  ].join('\n');
+}
+
+export function historicoParaAcompanhamento(historico, max = 30) {
+  return historico
+    .slice(-max)
+    .map((m) => `${QUEM[m.direcao] || 'LIA'}: ${String(m.texto || '').replace(/\s+/g, ' ').slice(0, 600)}`)
+    .join('\n');
+}
+
+/**
+ * Obra que ainda vai começar (início daqui a mais de 30 dias): depois de 2 lembretes, o próximo só sai 15 dias antes do início.
+ * @returns {boolean} true = segura o lembrete por enquanto
+ */
+export function segurarAteOInicio({ lead, nivelAtual = 0, agora = Date.now() }) {
+  if (nivelAtual < 2) return false;
+  const ini = Date.parse(String(lead?.data_inicio || '').slice(0, 10));
+  if (!Number.isFinite(ini)) return false;
+  return ini - agora > 15 * DIA;
 }
 
 /**
