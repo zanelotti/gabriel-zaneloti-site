@@ -26,7 +26,7 @@ export function Authority() {
     return () => observer.disconnect();
   }, []);
 
-  // Conta de 0 até 1,09 (milhão), com duas casas: o número bate com o resto do site.
+  // Conta de 0 até 1,11 (milhão), com duas casas: o número bate com o resto do site.
   const animatedValue = useCountUp(ECONOMIA_TOTAL_CENTENAS_DE_MIL, 1600, isVisible);
   const texto = `R$ ${(animatedValue / 100).toFixed(2).replace('.', ',')} milhão`;
 

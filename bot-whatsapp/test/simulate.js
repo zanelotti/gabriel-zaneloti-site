@@ -3460,6 +3460,12 @@ await teste('"quando custa" (com D) é pergunta de preço; "Zaneloti" sozinho é
   assert.equal(validarSaida('(Mensagem do Gabriel:) oi', {}).ok, false);
 });
 
+await teste('economia total do Gabriel (1,11 milhão de reais) passa pela trava e está no prompt', () => {
+  assert.equal(validarSaida('O Gabriel já economizou 1,11 milhão de reais em INSS de obra para os clientes.', {}).ok, true);
+  const sistema = montarSistema({}, {});
+  assert.match(typeof sistema === 'string' ? sistema : JSON.stringify(sistema), /1,11 milhão de reais/);
+});
+
 await teste('lista de dados: "Sim, por favor" depois da pergunta de fechamento manda a lista na hora (caso Ester, 27/11)', async () => {
   const hist = [
     { direcao: 'bot', texto: 'Oi, Ester! Ficou alguma dúvida sobre o que conversamos? Se quiser, continuo de onde paramos.' },

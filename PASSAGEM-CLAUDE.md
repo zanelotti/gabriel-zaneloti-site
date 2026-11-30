@@ -65,7 +65,7 @@ Se o Painel der "Connection reset" na porta 22: são robôs atacando o SSH; espe
 - Vite + React + TS. Calculadora no topo: obra → tamanho → contato → **depois do contato** mostra "sem planejamento a Receita cobraria cerca de R$ X" e o botão "Ver quanto economizo no WhatsApp" (a economia só vai pelo WhatsApp). "Pessoa Física" já vem marcada.
 - Avaliações do Google: quadro próprio, grátis (`src/data/avaliacoes.ts`), passa sozinho a cada 5 s, setas laterais. O Trustindex foi abandonado (plano grátis não funciona fora do WordPress). Avaliação nova no Google: acrescentar no arquivo.
 - Perfil do Google aparece como "Zantech soluções integradas" (nota 5,0, 4 avaliações).
-- Números do site: R$ 1,09 milhão economizado; redução média 58%; CNPJ 48.449.007/0001-11; sem CREA.
+- Números do site: R$ 1,11 milhão economizado; redução média 60% (painel de 30/11/2026); CNPJ 48.449.007/0001-11; sem CREA.
 - Scripts de terceiros (GTM, gtag, Clarity) carregam depois da página (`src/services/depoisDeCarregar.ts`).
 
 ## 7. Contas para análises (o Gabriel faz o login no navegador do Claude)
