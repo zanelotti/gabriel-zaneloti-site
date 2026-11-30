@@ -391,3 +391,55 @@ export const crmAgendamentoService = {
     if (error) throw error;
   },
 };
+
+/** Linha da tabela `parceiros` (cadastros de /parceiros.html, gravados por /api/notify-parceiro.js). */
+interface ParceiroRow {
+  codigo: string;
+  nome: string;
+  profissao: string | null;
+  cidade: string | null;
+  whatsapp: string;
+  email: string;
+  contrato_enviado: boolean | null;
+  observacoes: string | null;
+  created_at: string;
+}
+
+export interface Parceiro {
+  codigo: string;
+  nome: string;
+  profissao: string;
+  cidade: string;
+  whatsapp: string;
+  email: string;
+  contratoEnviado: boolean;
+  observacoes: string;
+  createdAt: string;
+}
+
+export const crmParceiroService = {
+  /** Todos os parceiros, mais recentes primeiro. */
+  async listParceiros(): Promise<Parceiro[]> {
+    const client = requireClient();
+    const { data, error } = await client.from('parceiros').select('*').order('created_at', { ascending: false }).limit(2000);
+    if (error) throw error;
+    return (data as ParceiroRow[]).map((row) => ({
+      codigo: row.codigo,
+      nome: row.nome,
+      profissao: row.profissao ?? '',
+      cidade: row.cidade ?? '',
+      whatsapp: row.whatsapp,
+      email: row.email,
+      contratoEnviado: Boolean(row.contrato_enviado),
+      observacoes: row.observacoes ?? '',
+      createdAt: row.created_at,
+    }));
+  },
+
+  /** Marca/desmarca "contrato de parceria enviado". */
+  async updateContratoEnviado(codigo: string, contratoEnviado: boolean): Promise<void> {
+    const client = requireClient();
+    const { error } = await client.from('parceiros').update({ contrato_enviado: contratoEnviado }).eq('codigo', codigo);
+    if (error) throw error;
+  },
+};

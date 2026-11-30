@@ -145,6 +145,7 @@ async function principal() {
         }
         avisouParado = false;
         await bot.processarNovosEbooks().catch((e) => log.warn(`[ebook] ${e.message}`));
+        await bot.processarNovosParceiros().catch((e) => log.warn(`[parceiro] ${e.message}`));
         await bot.processarNovosLeads();
       }
     } catch (e) {

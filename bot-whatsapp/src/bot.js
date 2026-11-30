@@ -15,6 +15,7 @@ import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover }
 import { dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
 import { detectarOrigemSite, ehLeadExterno, idLeadEbook, montarBoasVindas, novoIdLeadExterno, origemDoLead, rotuloDaOrigem } from './origem.js';
+import { mensagensDoParceiro } from './parceiros.js';
 import { gerarPdfSimulacao, MARCA_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from './pdf-simulacao.js';
 import { camposDoLead, montarEmailSimulacao, montarMensagemSimulacao, normalizarEntrada, simular } from './simulacao.js';
 import { aleatorio, calcularHonorario, dormir, formatarReaisInteiros, leadValorAlto, limparNomeInformado, normalizarTelefoneBR, primeiroNomePessoa, soDigitos } from './util.js';
@@ -467,6 +468,56 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       }
     }
     return enviados;
+  }
+
+  /**
+   * Parceiro novo (cadastro em /parceiros.html, até 48h): a Lia manda no WhatsApp dele o link exclusivo e a mensagem pronta
+   * para os clientes (pedido do Gabriel, 30/11). Uma vez só por parceiro (lista em bot_estado "parceiros_avisados").
+   */
+  async function processarNovosParceiros() {
+    if (parado() || !wa.conectado() || typeof store.parceirosNovos !== 'function') return 0;
+    inicioDoBot ??= await store.inicioDoBot();
+    const limite = new Date(Date.now() - config.maxIdadeLeadHoras * 3600 * 1000).toISOString();
+    const desde = inicioDoBot > limite ? inicioDoBot : limite;
+    const novos = await store.parceirosNovos(desde);
+    if (!novos.length) return 0;
+    let avisados = [];
+    try {
+      avisados = JSON.parse((await store.lerEstado('parceiros_avisados')) || '[]');
+    } catch {
+      avisados = [];
+    }
+    let n = 0;
+    for (const p of novos) {
+      if (avisados.includes(p.codigo) || vistos.has(`parceiro:${p.codigo}`)) continue;
+      vistos.add(`parceiro:${p.codigo}`);
+      const telefone = normalizarTelefoneBR(p.whatsapp);
+      if (!telefone) continue;
+      if (config.listaTeste.length && !config.listaTeste.some((x) => telefone.endsWith(x) || x.endsWith(telefone))) continue;
+      if (!(await abaixoDoTeto())) {
+        vistos.delete(`parceiro:${p.codigo}`);
+        return n;
+      }
+      const jid = await wa.resolverJid(telefone);
+      avisados.push(p.codigo); // marca antes de enviar: nunca repete, mesmo se cair no meio
+      await store.gravarEstado('parceiros_avisados', JSON.stringify(avisados.slice(-500)));
+      if (!jid) {
+        log.warn(`[parceiro] ${p.nome} (${telefone}) não tem WhatsApp: boas-vindas não enviadas.`);
+        continue;
+      }
+      try {
+        for (const texto of mensagensDoParceiro({ nome: p.nome, codigo: p.codigo, assistente: config.assistenteNome || 'Lia' })) {
+          if (!validarSaida(texto, {}).ok) continue;
+          await wa.enviarTexto(jid, texto);
+          await dormirFn(aleatorio(1200, 2500));
+        }
+        n++;
+        log.info(`[parceiro] boas-vindas enviadas a ${p.nome} (${telefone}).`);
+      } catch (e) {
+        log.warn(`[parceiro] falha ao mandar as boas-vindas a ${p.nome}: ${e.message}`);
+      }
+    }
+    return n;
   }
 
   async function processarNovosLeads() {
@@ -1130,5 +1181,5 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     timers.clear();
   }
 
-  return { processarNovosLeads, processarNovosEbooks, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
+  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
 }

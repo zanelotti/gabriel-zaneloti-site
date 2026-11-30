@@ -23,6 +23,7 @@ import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAp
 import { citouHonorarios, MOTIVOS_PERDA, movidoAMao, podeMover, podeMudarCard } from '../src/funil.js';
 import { descreverQuando, lembreteDevido, MAX_FOLLOWUPS, montarFollowup, segurarAteOInicio, montarMensagemConsultoria, proximoFollowup } from '../src/acompanhamento.js';
 import { detectarOrigemSite, ehLeadExterno, montarBoasVindas, ORIGENS, origemDoLead, roteiroDaOrigem } from '../src/origem.js';
+import { mensagensDoParceiro, mensagemParaCliente } from '../src/parceiros.js';
 import { gerarPdfSimulacao, LINK_SITE_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from '../src/pdf-simulacao.js';
 import { camposDoLead, lerTabelasDoSite, montarEmailSimulacao, montarMensagemSimulacao, normalizarEntrada, origemDasTabelas, simular, sincronizarTabelasDoSite } from '../src/simulacao.js';
 import { semSimulacao } from '../src/origem.js';
@@ -102,6 +103,10 @@ function criarStoreMemoria() {
     },
     async ebooksNovos() {
       return this.guias;
+    },
+    parceiros: [],
+    async parceirosNovos(desde) {
+      return this.parceiros.filter((p) => p.created_at >= desde);
     },
     async religarConversa(conversaId, leadId) {
       conversas.find((c) => c.id === conversaId).lead_id = leadId;
@@ -3666,6 +3671,37 @@ await teste('instruções da Lia: nenhuma manda confirmar metragem/prazo e todas
   const externo = montarSistema(lead({ id: 'wa-site-1', origem: 'topo', inss_estimado: null, economia_estimada: null, area_principal: null, data_inicio: null }), config);
   assert.doesNotMatch(externo, /CONFIRME esses dois/);
   assert.match(roteiroDaOrigem('topo'), /NUNCA peça para ela confirmar o que já escreveu/);
+});
+
+// ---------- v56: boas-vindas do parceiro no WhatsApp (Gabriel, 30/11) ----------
+console.log('\nParceiros (v56)');
+
+await teste('parceiro novo recebe no WhatsApp o link exclusivo e a mensagem pronta, uma vez só', async () => {
+  const ctx = montar();
+  const agora = new Date().toISOString();
+  ctx.store.parceiros.push({ codigo: 'joao-ab12', nome: 'JOÃO da Silva', whatsapp: '21977776666', created_at: agora });
+  ctx.store.parceiros.push({ codigo: 'sem-zap', nome: 'Ana', whatsapp: '21900000000', created_at: agora });
+  ctx.store.parceiros.push({ codigo: 'antigo-1', nome: 'Velho', whatsapp: '21955554444', created_at: '2020-01-01T00:00:00.000Z' });
+  const n = await ctx.bot.processarNovosParceiros();
+  assert.equal(n, 1);
+  const textos = ctx.wa.enviados.map((m) => m.texto);
+  assert.equal(textos.length, 5);
+  assert.ok(ctx.wa.enviados.every((m) => m.jid.startsWith('5521977776666')), 'só para o parceiro novo com WhatsApp');
+  assert.match(textos[0], /^Oi, João! Aqui é a Lia, assistente do Gabriel Zaneloti\..*https:\/\/www\.gabrielzaneloti\.com\.br\/\?ref=joao-ab12$/);
+  assert.match(textos.join(' '), /20% do valor pago/);
+  assert.equal(textos[3], mensagemParaCliente('https://www.gabrielzaneloti.com.br/?ref=joao-ab12'), 'a mensagem pronta vai sozinha, para encaminhar');
+  for (const t of textos) {
+    assert.doesNotMatch(t, /estimativ|cerca de|aproximad/i, t);
+    assert.ok(validarSaida(t, {}).ok, t);
+  }
+  assert.equal(ctx.store.conversas.length, 0, 'parceiro não vira conversa da Lia');
+  await ctx.bot.processarNovosParceiros();
+  const ctx2 = montar();
+  ctx2.store.estados = ctx.store.estados;
+  ctx2.store.parceiros = ctx.store.parceiros;
+  await ctx2.bot.processarNovosParceiros();
+  assert.equal(ctx.wa.enviados.length + ctx2.wa.enviados.length, 5, 'nunca repete, nem depois de reiniciar');
+  assert.equal(mensagensDoParceiro({ nome: '', codigo: 'x-1' })[0].startsWith('Oi! Aqui é a Lia'), true);
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

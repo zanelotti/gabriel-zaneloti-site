@@ -5,7 +5,9 @@
  * Chamada pela página /parceiros.html (`parceiroService.ts`) quando um
  * profissional (engenheiro, contador, arquiteto...) se cadastra. Faz duas
  * coisas em paralelo, cada uma independente da outra:
- *   1. Envia um e-mail para o Gabriel avisando do novo parceiro.
+ *   1. Envia um e-mail para o Gabriel avisando do novo parceiro, e outro para o
+ *      próprio parceiro com o link dele e a mensagem pronta para os clientes
+ *      (o WhatsApp com o mesmo conteúdo é mandado pela Lia, que lê a tabela).
  *   2. Grava o parceiro na tabela `parceiros` do Supabase (rodar antes o
  *      arquivo `supabase_parceiros.sql`).
  * Usa as mesmas variáveis de ambiente das outras funções (RESEND_API_KEY,
@@ -128,6 +130,63 @@ async function sendEmail(p) {
   }
 }
 
+const SITE = 'https://www.gabrielzaneloti.com.br';
+
+/** Mesmo texto da tela de cadastro (src/parceiros/Parceiros.tsx) e da Lia (bot-whatsapp/src/parceiros.js). */
+function mensagemParaCliente(link) {
+  return `Oi! Conheço um especialista em regularização e redução de INSS de obra, o Gabriel Zaneloti. Faça uma simulação gratuita da sua obra por este link e veja quanto dá para economizar: ${link}`;
+}
+
+/**
+ * E-mail para o PARCEIRO (pedido do Gabriel, 30/11): o link exclusivo + a mensagem pronta.
+ * O Resend só entrega para fora com um remetente de domínio verificado: PARCEIRO_EMAIL_FROM (ou AGENDA_EMAIL_FROM);
+ * sem ele, tenta parceiros@gabrielzaneloti.com.br. Se o Resend recusar, só registra no log (o cadastro segue).
+ */
+async function sendEmailParceiro(p) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return { ok: false, reason: 'email_not_configured' };
+  const from = process.env.PARCEIRO_EMAIL_FROM || process.env.AGENDA_EMAIL_FROM || 'Gabriel Zaneloti <parceiros@gabrielzaneloti.com.br>';
+  const replyTo = process.env.LEAD_NOTIFICATION_EMAIL || DEFAULT_NOTIFICATION_EMAIL;
+  const link = `${SITE}/?ref=${p.codigo}`;
+  const primeiro = escapeHtml(p.nome.split(' ')[0]);
+  const msg = mensagemParaCliente(link);
+  const zap = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  try {
+    const resposta = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from,
+        to: [p.email],
+        reply_to: replyTo,
+        subject: 'Seu link de parceiro do Gabriel Zaneloti',
+        html: `
+          <div style="font-family:sans-serif;font-size:15px;color:#0f1638;max-width:600px;margin:0 auto;line-height:1.6;">
+            <h2 style="margin:0 0 8px;font-size:20px;">Bem-vindo(a) ao programa de parceiros, ${primeiro}! 🤝</h2>
+            <p>Este é o seu link exclusivo. Toda simulação feita por ele fica registrada como indicação sua:</p>
+            <p style="margin:12px 0;padding:12px 14px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-weight:700;word-break:break-all;">
+              <a href="${link}" style="color:#1e40af;">${link}</a>
+            </p>
+            <p><strong>Mensagem pronta para enviar aos seus clientes</strong> (é só copiar e colar):</p>
+            <div style="margin:8px 0 12px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">${escapeHtml(msg)}</div>
+            <a href="${zap}" style="display:inline-block;background:#22c55e;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 20px;border-radius:8px;">Enviar esta mensagem pelo WhatsApp</a>
+            <p style="margin-top:18px;">Como funciona: o cliente faz a simulação pelo seu link e o Gabriel cuida de todo o atendimento. Quando o cliente pagar o Gabriel, você recebe 20% do valor pago.</p>
+            <p>O Gabriel vai te chamar no WhatsApp para enviar o contrato de parceria.</p>
+            <p style="color:#64748b;font-size:13px;">Gabriel Zaneloti · INSS de obras · gabrielzaneloti.com.br</p>
+          </div>`,
+      }),
+    });
+    if (!resposta.ok) {
+      console.error('[notify-parceiro] e-mail ao parceiro recusado pelo Resend:', resposta.status, await resposta.text());
+      return { ok: false, reason: 'send_failed' };
+    }
+    return { ok: true };
+  } catch (error) {
+    console.error('[notify-parceiro] erro ao enviar e-mail ao parceiro:', error);
+    return { ok: false, reason: 'exception' };
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -168,6 +227,6 @@ export default async function handler(req, res) {
     return;
   }
 
-  const [email, db] = await Promise.all([sendEmail(parceiro), saveToSupabase(parceiro)]);
-  res.status(200).json({ ok: email.ok || db.ok, email, db });
+  const [email, db, emailParceiro] = await Promise.all([sendEmail(parceiro), saveToSupabase(parceiro), sendEmailParceiro(parceiro)]);
+  res.status(200).json({ ok: email.ok || db.ok, email, db, emailParceiro });
 }

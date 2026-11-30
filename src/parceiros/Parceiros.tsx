@@ -37,7 +37,7 @@ const ENTREGA = [
 ];
 
 function mensagemParaCliente(link: string): string {
-  return `Oi! Conheço um especialista em regularização e redução de INSS de obra, o Gabriel Zaneloti. Faça uma simulação gratuita da sua obra por este link e veja uma estimativa de economia: ${link}`;
+  return `Oi! Conheço um especialista em regularização e redução de INSS de obra, o Gabriel Zaneloti. Faça uma simulação gratuita da sua obra por este link e veja quanto dá para economizar: ${link}`;
 }
 
 function soDigitos(v: string): string {
@@ -211,7 +211,7 @@ export default function Parceiros() {
               </button>
 
               <p className="mt-6 text-sm leading-relaxed text-navy-600">
-                O Gabriel vai te chamar no WhatsApp para enviar o contrato de parceria. Guarde este link: ele é só seu.
+                Também mandamos este link e a mensagem pronta para o seu e-mail e o seu WhatsApp. O Gabriel vai te chamar para enviar o contrato de parceria. Guarde este link: ele é só seu.
               </p>
             </div>
           ) : (

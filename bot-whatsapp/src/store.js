@@ -85,6 +85,13 @@ export function criarStore({ url, key }) {
       );
     },
 
+    /** Parceiros cadastrados desde `desdeIso` (tabela parceiros). Sem a tabela, devolve lista vazia. */
+    async parceirosNovos(desdeIso) {
+      const r = await db.from('parceiros').select('codigo,nome,whatsapp,created_at').gte('created_at', desdeIso).order('created_at', { ascending: true }).limit(25);
+      if (r.error) return [];
+      return r.data || [];
+    },
+
     /** A conversa passa a pertencer a outro lead (quando quem veio pelo WhatsApp depois preenche a simulação). */
     /** Leads criados desde `desdeIso` (mais novos primeiro). Usado para achar a simulação de quem mandou a mensagem da tela final do site. */
     async leadsRecentes(desdeIso) {

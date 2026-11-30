@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { crmAgendamentoService, crmAuth, crmGuiaLeadService, crmLeadService, crmTrafficService } from '@/services/crmService';
-import type { PageView } from '@/services/crmService';
+import { crmAgendamentoService, crmAuth, crmGuiaLeadService, crmLeadService, crmParceiroService, crmTrafficService } from '@/services/crmService';
+import type { PageView, Parceiro } from '@/services/crmService';
 import type { Agendamento, GuiaLead, Lead } from '@/types/lead';
 import { AgendamentosView } from './AgendamentosView';
 import { BoardView } from './BoardView';
 import { BotView } from './BotView';
 import { DashboardView } from './DashboardView';
 import { GuiaLeadsView } from './GuiaLeadsView';
+import { ParceirosView } from './ParceirosView';
 import { TrafficView } from './TrafficView';
 
-type Tab = 'quadro' | 'dashboard' | 'agenda' | 'guia' | 'trafego' | 'bot';
+type Tab = 'quadro' | 'dashboard' | 'agenda' | 'guia' | 'trafego' | 'bot' | 'parceiros';
 
 export function MainShell() {
   const [tab, setTab] = useState<Tab>('quadro');
@@ -17,6 +18,8 @@ export function MainShell() {
   const [guiaLeads, setGuiaLeads] = useState<GuiaLead[]>([]);
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
   const [pageViews, setPageViews] = useState<PageView[]>([]);
+  const [parceiros, setParceiros] = useState<Parceiro[]>([]);
+  const [erroParceiros, setErroParceiros] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +55,15 @@ export function MainShell() {
     } catch {
       setPageViews([]);
     }
+
+    // Parceiros também à parte: sem a tabela `parceiros`, só a aba Parceiros avisa.
+    try {
+      setParceiros(await crmParceiroService.listParceiros());
+      setErroParceiros(null);
+    } catch (err) {
+      setParceiros([]);
+      setErroParceiros(err instanceof Error ? err.message : 'erro ao ler a tabela parceiros');
+    }
   };
 
   useEffect(() => {
@@ -67,7 +79,7 @@ export function MainShell() {
             <p className="text-xs font-medium text-navy-400">{leads.length} leads no total</p>
           </div>
 
-          <nav className="flex items-center gap-2">
+          <nav className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setTab('quadro')}
               className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
@@ -117,6 +129,14 @@ export function MainShell() {
               Tráfego
             </button>
             <button
+              onClick={() => setTab('parceiros')}
+              className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+                tab === 'parceiros' ? 'bg-navy-900 text-white' : 'text-navy-500 hover:bg-navy-100'
+              }`}
+            >
+              Parceiros
+            </button>
+            <button
               onClick={() => crmAuth.signOut()}
               className="ml-2 rounded-full px-4 py-2 text-sm font-semibold text-navy-400 hover:bg-navy-100"
             >
@@ -142,6 +162,9 @@ export function MainShell() {
         {!loading && !error && tab === 'guia' && <GuiaLeadsView guiaLeads={guiaLeads} onChange={reload} />}
         {!loading && !error && tab === 'trafego' && <TrafficView pageViews={pageViews} />}
         {!loading && !error && tab === 'bot' && <BotView leads={leads} />}
+        {!loading && !error && tab === 'parceiros' && (
+          <ParceirosView parceiros={parceiros} leads={leads} pageViews={pageViews} erro={erroParceiros} onChange={reload} />
+        )}
       </main>
     </div>
   );
