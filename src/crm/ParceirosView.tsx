@@ -60,6 +60,45 @@ export function ParceirosView({ parceiros, leads, pageViews, erro, onChange }: P
   const [aberto, setAberto] = useState<string | null>(null);
   const [salvando, setSalvando] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
+  const [editando, setEditando] = useState<Parceiro | null>(null);
+  const [erroForm, setErroForm] = useState<string | null>(null);
+
+  const salvarEdicao = async () => {
+    if (!editando) return;
+    const digitos = editando.whatsapp.replace(/\D/g, '');
+    if (editando.nome.trim().length < 2) return setErroForm('Preencha o nome.');
+    if (digitos.length < 10 || digitos.length > 13) return setErroForm('WhatsApp com DDD, só números.');
+    if (!/.+@.+\..+/.test(editando.email.trim())) return setErroForm('E-mail inválido.');
+    setErroForm(null);
+    setSalvando(editando.codigo);
+    try {
+      await crmParceiroService.updateParceiro(editando.codigo, editando);
+      setEditando(null);
+      onChange();
+    } catch {
+      setErroForm('Não consegui salvar. Tente de novo.');
+    } finally {
+      setSalvando(null);
+    }
+  };
+
+  const apagar = async (p: Parceiro, indicados: number) => {
+    const aviso = indicados > 0 ? `\n\nEle tem ${indicados} ${indicados === 1 ? 'cliente indicado' : 'clientes indicados'}. Os cards dos clientes continuam no quadro.` : '';
+    if (!confirm(`Apagar o parceiro ${p.nome}?${aviso}\n\nO link dele para de aparecer aqui. Isso não pode ser desfeito.`)) return;
+    setSalvando(p.codigo);
+    try {
+      await crmParceiroService.deleteParceiro(p.codigo);
+      onChange();
+    } catch (e) {
+      alert(
+        e instanceof Error && e.message === 'sem_permissao'
+          ? 'O banco ainda não deixa apagar parceiros. Falta rodar no Supabase o comando que o Claude mandou (regra de apagar).'
+          : 'Não consegui apagar. Tente de novo.'
+      );
+    } finally {
+      setSalvando(null);
+    }
+  };
 
   const resumos = useMemo<Resumo[]>(() => {
     const porCodigo = new Map<string, Lead[]>();
@@ -178,6 +217,46 @@ export function ParceirosView({ parceiros, leads, pageViews, erro, onChange }: P
             <p className="mt-2 break-all text-xs text-navy-400">
               {p.email} · código {p.codigo}
             </p>
+            {p.observacoes && <p className="mt-2 whitespace-pre-line text-sm text-navy-600">{p.observacoes}</p>}
+
+            {editando?.codigo === p.codigo ? (
+              <div className="mt-4 space-y-3 rounded-lg border border-navy-100 bg-navy-50 p-3">
+                <Campo rotulo="Nome" valor={editando.nome} onChange={(v) => setEditando({ ...editando, nome: v })} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Campo rotulo="Profissão" valor={editando.profissao} onChange={(v) => setEditando({ ...editando, profissao: v })} />
+                  <Campo rotulo="Cidade" valor={editando.cidade} onChange={(v) => setEditando({ ...editando, cidade: v })} />
+                  <Campo rotulo="WhatsApp com DDD" valor={editando.whatsapp} onChange={(v) => setEditando({ ...editando, whatsapp: v })} tipo="tel" />
+                  <Campo rotulo="E-mail" valor={editando.email} onChange={(v) => setEditando({ ...editando, email: v })} tipo="email" />
+                </div>
+                <label className="block text-xs font-semibold text-navy-600">
+                  Observações
+                  <textarea
+                    value={editando.observacoes}
+                    onChange={(e) => setEditando({ ...editando, observacoes: e.target.value })}
+                    rows={2}
+                    className="mt-1 w-full rounded-lg border border-navy-200 bg-white px-3 py-2 text-sm text-navy-900"
+                  />
+                </label>
+                {erroForm && <p className="text-sm text-red-600">{erroForm}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={salvarEdicao} disabled={salvando === p.codigo} className="rounded-full bg-navy-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                    {salvando === p.codigo ? 'Salvando…' : 'Salvar'}
+                  </button>
+                  <button onClick={() => { setEditando(null); setErroForm(null); }} className="rounded-full px-4 py-2 text-sm font-semibold text-navy-500 hover:bg-navy-100">
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 flex gap-4 text-sm">
+                <button onClick={() => { setEditando({ ...p }); setErroForm(null); }} className="font-semibold text-navy-700 hover:underline">
+                  Editar
+                </button>
+                <button onClick={() => apagar(p, indicados.length)} disabled={salvando === p.codigo} className="font-semibold text-red-600 hover:underline disabled:opacity-50">
+                  Apagar
+                </button>
+              </div>
+            )}
 
             {indicados.length > 0 && (
               <div className="mt-4 border-t border-navy-100 pt-3">
@@ -203,6 +282,15 @@ export function ParceirosView({ parceiros, leads, pageViews, erro, onChange }: P
         ))}
       </div>
     </div>
+  );
+}
+
+function Campo({ rotulo, valor, onChange, tipo = 'text' }: { rotulo: string; valor: string; onChange: (v: string) => void; tipo?: string }) {
+  return (
+    <label className="block text-xs font-semibold text-navy-600">
+      {rotulo}
+      <input type={tipo} value={valor} onChange={(e) => onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-navy-200 bg-white px-3 py-2 text-sm text-navy-900" />
+    </label>
   );
 }
 

@@ -26,6 +26,13 @@ create policy "Authenticated users can read parceiros"
   to authenticated
   using (true);
 
+-- Apagar parceiro pelo CRM (v57). Se a tabela já existe, rode só estas duas linhas:
+drop policy if exists "Authenticated users can delete parceiros" on public.parceiros;
+create policy "Authenticated users can delete parceiros"
+  on public.parceiros for delete
+  to authenticated
+  using (true);
+
 drop policy if exists "Authenticated users can update parceiros" on public.parceiros;
 create policy "Authenticated users can update parceiros"
   on public.parceiros for update
