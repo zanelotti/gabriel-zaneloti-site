@@ -167,7 +167,9 @@ export function segurarAteOInicio({ lead, nivelAtual = 0, agora = Date.now() }) 
  * @param {string|number|Date} p.ultimaEm   quando foi a última mensagem
  */
 export function proximoFollowup({ nivelAtual = 0, ultimaDirecao, ultimaEm, agora = Date.now() }) {
-  if (ultimaDirecao !== 'bot') return null; // o lead está esperando resposta, ou o Gabriel falou por último
+  // O lead está esperando resposta: quem responde é a Lia, não o lembrete. Se a Lia OU o Gabriel falou por último, conta o silêncio
+  // (v61, Gabriel 01/12: conversa devolvida em que ele falou por último também recebe acompanhamento).
+  if (ultimaDirecao !== 'bot' && ultimaDirecao !== 'humano') return null;
   if (nivelAtual >= MAX_FOLLOWUPS) return null;
   const t = new Date(ultimaEm).getTime();
   if (!Number.isFinite(t)) return null;

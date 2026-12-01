@@ -148,6 +148,7 @@ function criarStoreMemoria() {
       const c = conversas.find((x) => x.id === id);
       c.estado = estado;
       if (obs !== undefined) c.observacao = obs;
+      c.atualizado_em = new Date().toISOString();
     },
     async addMensagem(m) {
       mensagens.push({ id: mensagens.length + 1, ...m, criado_em: new Date().toISOString() });
@@ -168,7 +169,7 @@ function criarStoreMemoria() {
       if (nota) l.notas = `${l.notas ? `${l.notas}\n` : ''}${nota}`;
     },
     async conversasParaFollowup() {
-      return conversas.filter((c) => c.estado === 'ativa' && (c.followup_nivel ?? 0) < MAX_FOLLOWUPS);
+      return conversas.filter((c) => c.estado === 'ativa');
     },
     async registrarFollowup(id, nivel) {
       Object.assign(conversas.find((c) => c.id === id), { followup_nivel: nivel, ultimo_followup_em: new Date().toISOString() });
@@ -3724,6 +3725,46 @@ await teste('economia pequena não vira "redução grande de verdade"', () => {
   assert.doesNotMatch(pequena.join(' '), /grande de verdade/);
   assert.equal(pequena.length, 1, 'uma mensagem só');
   for (const m of pequena) assert.ok(validarSaida(m, lead()).ok, m);
+});
+
+// ---------- v61: conversa devolvida retoma o acompanhamento (Gabriel, 01/12) ----------
+console.log('\nConversa devolvida (v61)');
+
+await teste('o Gabriel falou por último: depois de 1 dia sem resposta a Lia manda o lembrete', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'humano', texto: 'Oi, aqui é o Gabriel. Conseguiu ver a simulação?' });
+  envelhecer(ctx, 25);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.equal(c.followup_nivel, 1);
+  assert.equal(ctx.wa.enviados.at(-1).jid.split('@')[0], c.telefone);
+});
+
+await teste('conversa que já tinha todos os lembretes: o Gabriel assume, fala e devolve; a Lia recomeça do 1º lembrete', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  Object.assign(c, { followup_nivel: MAX_FOLLOWUPS, ultimo_followup_em: horasAtras(200) });
+  envelhecer(ctx, 100);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 0, 'sem mudança: continua parada');
+  await ctx.bot.assumir(c.id);
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'humano', texto: 'Oi! Ainda tem interesse em regularizar a obra?' });
+  await ctx.bot.devolver(c.id);
+  ctx.bot.pararTimers();
+  assert.equal(c.followup_nivel, 0, 'devolver recomeça a contagem');
+  envelhecer(ctx, 25);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.equal(c.followup_nivel, 1);
+});
+
+await teste('conversa devolvida antes da v61 (nível alto) em que o Gabriel falou depois do último lembrete também recomeça', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  Object.assign(c, { followup_nivel: MAX_FOLLOWUPS, ultimo_followup_em: horasAtras(300), atualizado_em: horasAtras(30) });
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'humano', texto: 'Oi, tudo bem? Posso ajudar em algo?' });
+  envelhecer(ctx, 26);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.equal(c.followup_nivel, 1);
+  assert.equal(proximoFollowup({ nivelAtual: 0, ultimaDirecao: 'lead', ultimaEm: horasAtras(99), agora: AGORA.getTime() }), null, 'cliente esperando: quem responde é a Lia, não o lembrete');
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

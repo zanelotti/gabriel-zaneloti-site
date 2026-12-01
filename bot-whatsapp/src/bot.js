@@ -316,15 +316,30 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       if ((c.observacao || '').startsWith(MARCA_ESPERA)) continue; // está esperando o Gabriel, não o lead
       if (emAndamento.has(c.id) || timers.has(c.id)) continue;
       if (foraDaListaTeste(c.telefone)) continue;
+      // Já teve todos os lembretes e nada mudou desde o último (o Gabriel não assumiu nem devolveu): nem lê o histórico.
+      if ((c.followup_nivel ?? 0) >= MAX_FOLLOWUPS && !(Date.parse(c.atualizado_em) > Date.parse(c.ultimo_followup_em))) continue;
       const historico = await store.historico(c.id);
       const ultima = historico[historico.length - 1];
-      const nivel = proximoFollowup({ nivelAtual: c.followup_nivel ?? 0, ultimaDirecao: ultima?.direcao, ultimaEm: ultima?.criado_em, agora: agora.getTime() });
+      // v61 (Gabriel, 01/12): o Gabriel falou por último, depois do último lembrete (ex.: assumiu e devolveu a conversa)?
+      // A Lia retoma o acompanhamento contando a partir da mensagem dele, do primeiro lembrete.
+      let nivelAtual = c.followup_nivel ?? 0;
+      if (ultima?.direcao === 'humano' && nivelAtual > 0 && !(Date.parse(c.ultimo_followup_em) >= Date.parse(ultima.criado_em))) {
+        try {
+          await store.zerarFollowup(c.id);
+          nivelAtual = 0;
+          c.followup_nivel = 0;
+        } catch (e) {
+          log.warn(`[bot] não consegui recomeçar o acompanhamento: ${e.message}`);
+        }
+      }
+      if (nivelAtual >= MAX_FOLLOWUPS) continue;
+      const nivel = proximoFollowup({ nivelAtual, ultimaDirecao: ultima?.direcao, ultimaEm: ultima?.criado_em, agora: agora.getTime() });
       const chaveFollowup = `${c.id}:${nivel}:${ultima?.id}`; // mesma conversa, mesmo nível, mesma última mensagem = já tratado
       if (!nivel || followupsFeitos.has(chaveFollowup)) continue;
       const lead = await store.leadPorId(c.lead_id);
       if (!lead || !COLUNAS_COM_ACOMPANHAMENTO.includes(lead.status || 'novo')) continue; // Agendamento, Fechado e Perdido: não insiste
       // Obra que ainda vai começar: depois de 2 lembretes, o próximo só sai 15 dias antes do início.
-      if (segurarAteOInicio({ lead, nivelAtual: c.followup_nivel ?? 0, agora: agora.getTime() })) continue;
+      if (segurarAteOInicio({ lead, nivelAtual, agora: agora.getTime() })) continue;
       // Mesmo telefone em outra conversa (lead repetido)? Quem manda é a conversa mais nova: se o Gabriel assumiu ou o lead já respondeu
       // lá, esta aqui (velha, só com mensagens do bot) não pode mandar acompanhamento nenhum. Fecha esta e segue.
       const principal = await store.conversaPorTelefone(c.telefone);
@@ -1150,7 +1165,13 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       agendarResposta(conversaId, 1500);
       return true;
     }
-    log.info(`[bot] conversa ${conversaId} devolvida para a Lia: a última mensagem não é do cliente, ela espera ele responder.`);
+    // v61: devolvida = a Lia retoma o acompanhamento desde o 1º lembrete, escrito a partir da conversa (Gabriel, 01/12).
+    try {
+      await store.zerarFollowup(conversaId);
+    } catch (e) {
+      log.warn(`[bot] não consegui recomeçar o acompanhamento: ${e.message}`);
+    }
+    log.info(`[bot] conversa ${conversaId} devolvida para a Lia: a última mensagem não é do cliente, ela retoma o acompanhamento.`);
     return false;
   }
 
