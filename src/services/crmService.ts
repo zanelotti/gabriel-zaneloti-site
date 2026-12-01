@@ -436,33 +436,6 @@ export const crmParceiroService = {
     }));
   },
 
-  /** Edita os dados do parceiro (o código não muda: é o link que ele já divulgou). */
-  async updateParceiro(codigo: string, dados: Pick<Parceiro, 'nome' | 'profissao' | 'cidade' | 'whatsapp' | 'email' | 'observacoes'>): Promise<void> {
-    const client = requireClient();
-    const { data, error } = await client
-      .from('parceiros')
-      .update({
-        nome: dados.nome.trim(),
-        profissao: dados.profissao.trim() || null,
-        cidade: dados.cidade.trim() || null,
-        whatsapp: dados.whatsapp.replace(/\D/g, ''),
-        email: dados.email.trim(),
-        observacoes: dados.observacoes.trim() || null,
-      })
-      .eq('codigo', codigo)
-      .select('codigo');
-    if (error) throw error;
-    if (!data?.length) throw new Error('sem_permissao');
-  },
-
-  /** Apaga o parceiro. Precisa da regra de apagar no Supabase (supabase_parceiros.sql); sem ela o banco não apaga nada. */
-  async deleteParceiro(codigo: string): Promise<void> {
-    const client = requireClient();
-    const { data, error } = await client.from('parceiros').delete().eq('codigo', codigo).select('codigo');
-    if (error) throw error;
-    if (!data?.length) throw new Error('sem_permissao');
-  },
-
   /** Marca/desmarca "contrato de parceria enviado". */
   async updateContratoEnviado(codigo: string, contratoEnviado: boolean): Promise<void> {
     const client = requireClient();

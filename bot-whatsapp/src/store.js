@@ -5,6 +5,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 import { MOTIVOS_PERDA, podeMudarCard } from './funil.js';
+import { MAX_FOLLOWUPS } from './acompanhamento.js';
 
 function carimbo() {
   return new Intl.DateTimeFormat('pt-BR', {
@@ -324,8 +325,7 @@ export function criarStore({ url, key }) {
           await db.from('bot_conversas').select('*').eq('estado', 'ativa').gt('criado_em', desde).order('criado_em', { ascending: false }).limit(1000),
           'conversas para acompanhamento'
         ) || []
-      );
-      // v61: as que já tiveram todos os lembretes também vêm: se o Gabriel falou depois do último, a contagem recomeça (bot.js).
+      ).filter((c) => (c.followup_nivel ?? 0) < MAX_FOLLOWUPS);
     },
 
     async registrarFollowup(conversaId, nivel) {
