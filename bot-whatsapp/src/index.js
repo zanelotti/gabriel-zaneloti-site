@@ -99,6 +99,10 @@ async function principal() {
   if (config.listaTeste.length) log.warn(`LISTA_TESTE ativa: o bot só fala com ${config.listaTeste.join(', ')}.`);
   if (config.modoTeste) log.warn('MODO_TESTE ativo: nenhuma mensagem será enviada de verdade.');
   await wa.iniciar();
+  // Ao ligar: responde quem escreveu e ficou sem resposta (ex.: mensagem que chegou enquanto a Lia reiniciava).
+  setTimeout(() => {
+    bot.retomarPendentes({ motivo: 'enquanto a Lia estava desligada' }).catch((e) => log.warn(`[bot] ${e.message}`));
+  }, 30 * 1000);
   await painel.preparar(); // configurações e conhecimento vindos do CRM
   painel.iniciar();
   // Aprendizado automático: a cada 5 min lê as conversas em que o Gabriel respondeu e que ficaram paradas.
@@ -109,6 +113,7 @@ async function principal() {
   setInterval(() => {
     bot.marcarSemResposta(24).catch((e) => log.warn(`[funil] ${e.message}`));
     bot.processarFollowups().catch((e) => log.warn(`[acompanhamento] ${e.message}`));
+    bot.retomarPendentes({ minimoMs: 3 * 60 * 1000, motivo: '(rede de segurança)' }).catch((e) => log.warn(`[bot] ${e.message}`));
   }, 10 * 60 * 1000);
   // Lembretes da consultoria (24h e 1h antes), pós-consultoria e remarcação de quem faltou.
   setInterval(() => {

@@ -1181,6 +1181,21 @@ await teste('depois de uma pausa, o bot responde quem escreveu enquanto estava p
   assert.match(ctx.wa.enviados.at(-1).texto, /Desculpe a demora/);
 });
 
+await teste('v65: rede de segurança responde quem ficou no vácuo (uma vez por mensagem)', async () => {
+  const ctx = montar({ roteiro: [texto('Claro! Já te mando.'), texto('nunca usado')] });
+  const c = await abrir(ctx, lead());
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'lead', texto: 'Pode sim' }); // chegou, mas a resposta nunca saiu
+  ctx.bot.pararTimers();
+  assert.equal(await ctx.bot.retomarPendentes({ minimoMs: 60 * 60 * 1000 }), 0, 'mensagem recente: ainda dá tempo da resposta normal');
+  const ultima = (await ctx.store.historico(c.id)).at(-1);
+  ultima.criado_em = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  assert.equal(await ctx.bot.retomarPendentes({ minimoMs: 3 * 60 * 1000 }), 1);
+  ctx.bot.pararTimers();
+  await ctx.bot.responder(c.id);
+  assert.match(ctx.wa.enviados.at(-1).texto, /Já te mando/);
+  assert.equal(await ctx.bot.retomarPendentes({ minimoMs: 3 * 60 * 1000 }), 0, 'já respondida');
+});
+
 await teste('consumo de tokens e agendamento ficam registrados para o painel', async () => {
   const ctx = montar({ roteiro: [texto('Oi, posso ajudar.')] });
   const c = await abrir(ctx, lead());

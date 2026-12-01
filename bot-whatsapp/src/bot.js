@@ -1182,18 +1182,33 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
   }
 
   /** Depois de uma pausa (painel, horário ou PARAR.txt): responde quem escreveu enquanto o bot estava parado. */
-  async function retomarPendentes() {
+  /**
+   * Conversas ativas em que o cliente falou por último e ninguém respondeu.
+   * Roda depois de uma pausa, ao ligar a Lia e a cada 10 minutos (v65: rede de segurança, para nenhum cliente ficar no vácuo).
+   * Com `minimoMs`, só pega mensagens com pelo menos esse tempo (dá tempo da resposta normal sair); cada mensagem é retomada uma vez só.
+   */
+  const retomadas = new Set();
+  async function retomarPendentes({ minimoMs = 0, motivo = 'durante a pausa' } = {}) {
+    if (parado()) return 0;
     const conversas = await store.conversasAtivas();
     let n = 0;
     for (const c of conversas) {
+      if (minimoMs && (timers.has(c.id) || emAndamento.has(c.id))) continue;
+      if (String(c.observacao || '').startsWith(MARCA_ESPERA)) continue;
       const historico = await store.historico(c.id);
       const ultima = historico[historico.length - 1];
       if (!ultima || ultima.direcao !== 'lead') continue;
-      if (Date.now() - Date.parse(ultima.criado_em) > config.maxIdadeLeadHoras * 3600 * 1000) continue;
+      const idade = Date.now() - Date.parse(ultima.criado_em);
+      if (idade > config.maxIdadeLeadHoras * 3600 * 1000) continue;
+      if (minimoMs && !(idade >= minimoMs)) continue;
+      const marca = `${c.id}:${ultima.id ?? ultima.criado_em}`;
+      if (minimoMs && retomadas.has(marca)) continue;
+      retomadas.add(marca);
+      if (minimoMs) log.warn(`[bot] ${c.telefone} escreveu e ficou sem resposta: respondendo agora.`);
       agendarResposta(c.id, aleatorio(2000, 8000));
       n += 1;
     }
-    if (n) log.info(`[bot] retomando ${n} conversa(s) que ficaram sem resposta durante a pausa.`);
+    if (n) log.info(`[bot] retomando ${n} conversa(s) que ficaram sem resposta ${motivo}.`);
     return n;
   }
 
