@@ -81,6 +81,12 @@ const wa = criarWhatsApp({
       `<p>Chegou uma mensagem (${tipo}) de um contato que o bot não conseguiu associar a nenhum lead: <em>${String(texto || '').slice(0, 300).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</em>. Veja no seu WhatsApp.</p>`
     );
   },
+  aoIlegivel: async ({ telefone, jid, motivo }) => {
+    await notificar.enviar(
+      'Lia: chegou mensagem que o WhatsApp não deixou abrir',
+      `<p>O contato <strong>${telefone || jid}</strong> mandou uma mensagem, mas o WhatsApp entregou ela embaralhada (${String(motivo).replace(/[&<>]/g, '')}) e não reenviou. A Lia não sabe o que a pessoa escreveu e não respondeu. Veja no seu WhatsApp e responda você, ou devolva a conversa para a Lia.</p>`
+    );
+  },
   aoDeslogar: () => process.exit(10),
 });
 

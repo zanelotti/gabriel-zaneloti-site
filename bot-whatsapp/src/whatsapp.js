@@ -37,15 +37,65 @@ export function midiaLegivel(conteudo) {
   return null;
 }
 
+const JANELA_OFFLINE_MS = 12 * 60 * 60 * 1000; // mensagem que chegou com o bot desconectado: responde se tiver até 12h
+const ESPERA_ILEGIVEL_MS = 90 * 1000; // tempo para o WhatsApp reenviar uma mensagem que não deu para abrir
+
+/** Horário da mensagem em ms (o Baileys manda em segundos, às vezes como Long). */
+export function horarioDaMensagem(m) {
+  const t = m?.messageTimestamp;
+  const n = typeof t === 'object' && t !== null ? Number(t.low ?? t.toNumber?.() ?? 0) : Number(t || 0);
+  return n > 0 ? n * 1000 : 0;
+}
+
+/**
+ * Decide se uma mensagem do evento messages.upsert deve ser tratada.
+ * 'notify' = chegou agora. 'append' = chegou enquanto o bot estava desconectado (o WhatsApp entrega depois):
+ * antes da v64 essas eram descartadas e a Lia ficava muda; agora entram se forem recentes.
+ */
+export function deveTratarUpsert(type, m, agora = Date.now()) {
+  if (type === 'notify') return true;
+  if (type !== 'append') return false;
+  if (m?.key?.fromMe) return false; // o que saiu do próprio número enquanto o bot estava fora não é tratado de novo
+  const h = horarioDaMensagem(m);
+  return h > 0 && agora - h <= JANELA_OFFLINE_MS;
+}
+
 const digitosDoJid = (jid) => String(jid).split('@')[0].split(':')[0];
 const IGNORAR_JID = (jid) =>
   !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter');
 
-export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoDeslogar }) {
+export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar }) {
   let sock = null;
   let conectado = false;
   let encerrando = false;
   const enviados = new Set(); // ids de mensagens enviadas pelo bot (para distinguir das que o Gabriel digita)
+  const tratadas = new Set(); // ids já tratados (a mesma mensagem pode chegar como 'notify' e como 'append')
+  const ilegiveis = new Map(); // id -> timer: mensagem que o WhatsApp entregou sem conseguir abrir (aguarda o reenvio)
+
+  function marcarTratada(id) {
+    if (!id) return true;
+    if (tratadas.has(id)) return false;
+    tratadas.add(id);
+    if (tratadas.size > 5000) tratadas.delete(tratadas.values().next().value);
+    return true;
+  }
+
+  /** Mensagem que chegou mas não deu para abrir (erro de criptografia). O WhatsApp costuma reenviar; se não reenviar, avisa. */
+  function aguardarReenvio(m) {
+    const key = m.key;
+    if (!key?.id || key.fromMe || ilegiveis.has(key.id) || tratadas.has(key.id)) return;
+    const motivo = String(m.messageStubParameters?.[0] || 'sem detalhe');
+    log.warn(`[whatsapp] chegou mensagem de ${key.remoteJidAlt || key.remoteJid} que não deu para abrir (${motivo}). Aguardando o WhatsApp reenviar.`);
+    const timer = setTimeout(async () => {
+      ilegiveis.delete(key.id);
+      if (tratadas.has(key.id)) return;
+      const telefone = await resolverTelefone(key).catch(() => null);
+      log.warn(`[whatsapp] mensagem de ${telefone || key.remoteJid} não chegou legível nem depois de esperar: avisando o Gabriel.`);
+      await aoIlegivel?.({ telefone, jid: key.remoteJid, motivo });
+    }, ESPERA_ILEGIVEL_MS);
+    timer.unref?.();
+    ilegiveis.set(key.id, timer);
+  }
 
   async function resolverTelefone(key) {
     const candidatos = [key.remoteJidAlt, key.remoteJid].filter(Boolean);
@@ -65,7 +115,16 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
   async function tratar(m) {
     const key = m.key;
     const jid = key?.remoteJid;
-    if (IGNORAR_JID(jid) || !m.message) return;
+    if (IGNORAR_JID(jid)) return;
+    if (!m.message) {
+      if (m.messageStubType === 2 /* CIPHERTEXT */) aguardarReenvio(m);
+      return;
+    }
+    if (key.id && ilegiveis.has(key.id)) {
+      clearTimeout(ilegiveis.get(key.id));
+      ilegiveis.delete(key.id);
+      log.info(`[whatsapp] a mensagem que não tinha aberto chegou de novo e foi lida.`);
+    }
 
     const conteudo = m.message.ephemeralMessage?.message || m.message.viewOnceMessage?.message || m.message;
     const soTecnica = Object.keys(conteudo).every((k) => ['reactionMessage', 'protocolMessage', 'senderKeyDistributionMessage', 'messageContextInfo'].includes(k));
@@ -99,6 +158,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       if (!key.fromMe) await aoNaoIdentificado?.({ jid, texto, tipo });
       return;
     }
+    if (!key.fromMe) log.info(`[whatsapp] mensagem recebida de ${telefone} (${tipo}).`);
 
     if (key.fromMe) {
       await aoHumano({ telefone, texto, waId: key.id });
@@ -182,9 +242,11 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
     });
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify') return;
       for (const m of messages) {
         try {
+          if (!deveTratarUpsert(type, m)) continue;
+          if (m.message && !marcarTratada(m.key?.id)) continue;
+          if (type === 'append') log.info(`[whatsapp] mensagem que chegou com o bot desconectado (${m.key?.remoteJidAlt || m.key?.remoteJid}): tratando agora.`);
           await tratar(m);
         } catch (e) {
           log.error('[whatsapp] erro ao tratar mensagem:', e.message);

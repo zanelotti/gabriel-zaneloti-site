@@ -16,7 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarSite } from '../src/site.js';
-import { midiaLegivel } from '../src/whatsapp.js';
+import { deveTratarUpsert, horarioDaMensagem, midiaLegivel } from '../src/whatsapp.js';
 import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
@@ -3765,6 +3765,17 @@ await teste('conversa devolvida antes da v61 (nível alto) em que o Gabriel falo
   assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
   assert.equal(c.followup_nivel, 1);
   assert.equal(proximoFollowup({ nivelAtual: 0, ultimaDirecao: 'lead', ultimaEm: horasAtras(99), agora: AGORA.getTime() }), null, 'cliente esperando: quem responde é a Lia, não o lembrete');
+});
+
+await teste('v64: mensagem que chegou com o bot desconectado (append) é respondida se for recente', async () => {
+  const agora = Date.UTC(2026, 11, 1, 17, 0);
+  const msg = (minAtras, fromMe = false) => ({ key: { id: 'X', fromMe }, messageTimestamp: Math.floor((agora - minAtras * 60000) / 1000) });
+  assert.equal(deveTratarUpsert('notify', msg(0), agora), true);
+  assert.equal(deveTratarUpsert('append', msg(5), agora), true, 'Olá de 5 min atrás com o bot fora: trata');
+  assert.equal(deveTratarUpsert('append', msg(60 * 13), agora), false, 'mais de 12h: não responde coisa velha');
+  assert.equal(deveTratarUpsert('append', msg(5, true), agora), false, 'o que saiu do próprio número não é tratado de novo');
+  assert.equal(deveTratarUpsert('append', { key: {} }, agora), false, 'sem horário: ignora');
+  assert.equal(horarioDaMensagem({ messageTimestamp: { low: 1764608100, high: 0 } }), 1764608100000, 'aceita Long');
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);
