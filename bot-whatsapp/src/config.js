@@ -47,8 +47,9 @@ export const config = {
   // MODO_TESTE=1 escreve no console o que enviaria, sem enviar nada no WhatsApp.
   modoTeste: process.env.MODO_TESTE === '1',
 
-  // Lead da calculadora com economia: o PDF da simulação vai logo depois da abertura, sem pedir confirmação (Gabriel, 29/11). PDF_NA_ABERTURA=0 desliga.
-  pdfNaAbertura: process.env.PDF_NA_ABERTURA !== '0',
+  // PDF da simulação logo depois da abertura, sem esperar resposta (v53). Desligado em 01/12 a pedido do Gabriel: a abertura
+  // pergunta se pode mandar e o PDF vai na 1ª resposta. PDF_NA_ABERTURA=1 liga de novo.
+  pdfNaAbertura: process.env.PDF_NA_ABERTURA === '1',
 
   arquivoParar: process.env.ARQUIVO_PARAR || 'PARAR.txt',
 

@@ -332,18 +332,15 @@ export async function gerarPdfSimulacao({ nome = '', dados, r, hoje = new Date()
  * e sem nenhuma ressalva ("estimativa", "cerca de", "o Gabriel vai confirmar"). Sem economia, devolve lista vazia.
  */
 export function mensagensDaEconomia({ nome = '', r } = {}) {
+  // Gabriel, 01/12: nada de "inundar" o cliente. Depois do PDF vai UMA mensagem só (economia em %, normativa e
+  // parcelamento) e a pergunta da Lia; a conversa segue no ritmo do cliente.
   const pct = Math.round(Number(r?.percentualReducao) || 0);
   if (!(Number(r?.economiaEstimada) > 0) || pct < 1) return [];
   const primeiro = nomeBonito(String(nome || '').trim().split(/\s+/)[0] || '');
   const abre = primeiro ? `${primeiro}, olha que notícia boa:` : 'Olha que notícia boa:';
-  return [
-    `${abre} com o planejamento, o INSS da sua obra cai ${pct}%.${pct >= 50 ? ' Mais da metade!' : ''}`,
-    'É uma redução grande de verdade. A maioria das pessoas paga o valor cheio porque nem sabe que dá para pagar menos.',
-    'E não tem jeitinho nem brecha: tudo segue a Instrução Normativa RFB 2.021/2021, a regra oficial da Receita Federal para obras.',
-    // Parcelamento (pedido do Gabriel, 30/11/2026). Obra em andamento não parcela: o INSS vai sendo pago mês a mês.
-    r?.parcelamento?.aplicavel
-      ? `E o valor a ser pago ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas || 60} vezes, no débito automático, sem pesar no seu mês.`
-      : 'E você não paga tudo de uma vez: o INSS vai sendo pago mês a mês, conforme a obra avança, sem pesar no seu caixa.',
-    'Sinceramente, é o tipo de oportunidade que não dá para deixar passar.',
-  ];
+  // Obra em andamento não parcela: o INSS vai sendo pago mês a mês (pedido do Gabriel, 30/11).
+  const parcela = r?.parcelamento?.aplicavel
+    ? `e o valor ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas || 60} vezes`
+    : 'e o INSS vai sendo pago mês a mês, conforme a obra avança';
+  return [`${abre} com o planejamento, o INSS da sua obra cai ${pct}%${pct >= 50 ? ', mais da metade' : ''}. Tudo dentro da Instrução Normativa RFB 2.021/2021, a regra oficial da Receita para obras, ${parcela}.`];
 }

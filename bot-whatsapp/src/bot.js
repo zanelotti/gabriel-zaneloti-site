@@ -26,7 +26,7 @@ const MAX_ANEXOS = 4; // fotos/PDFs lidos por resposta (os mais recentes)
 const MSG_SO_TEXTO = 'Recebi o seu arquivo, mas por aqui eu consigo ler só texto. Consegue me escrever em poucas palavras?';
 // Depois do PDF a Lia já mandou, em mensagens separadas, a economia em % (pedido do Gabriel, 27/11). O modelo só fecha com a pergunta.
 const ORIENTACAO_DEPOIS_DA_ECONOMIA =
-  'O PDF com a simulação JÁ foi enviado e, logo depois, você JÁ mandou em mensagens separadas a economia em porcentagem, que segue a normativa da Receita e que é uma oportunidade que não dá para deixar passar (está no histórico). NÃO repita nada disso, NÃO diga de novo que mandou o PDF e NÃO cite valores em reais. Escreva só UMA mensagem curta com UMA pergunta objetiva sobre a obra que ajude a fechar (por exemplo, se ela vai precisar da CND para averbar, vender ou financiar). Sem dizer que é estimativa nem que o Gabriel vai confirmar ou analisar. NÃO fale de honorário ainda.';
+  'O PDF com a simulação JÁ foi enviado e, logo depois, você JÁ mandou UMA mensagem com a economia em porcentagem, a normativa da Receita e o parcelamento (está no histórico). NÃO repita nada disso, NÃO diga de novo que mandou o PDF e NÃO cite valores em reais. Escreva só UMA mensagem curta com UMA pergunta objetiva sobre a obra que ajude a fechar (por exemplo, se ela vai precisar da CND para averbar, vender ou financiar). Sem dizer que é estimativa nem que o Gabriel vai confirmar ou analisar. NÃO fale de honorário ainda.';
 
 export const MARCA_AUDIO = '[áudio transcrito] '; // a Lia sabe que veio de um áudio (a transcrição pode trocar alguma palavra)
 const ehMarcaDeMidia = (t) => /^\[o lead enviou [^\]]+\]$/.test(String(t || '').trim());
@@ -268,7 +268,7 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
    * Se o PDF falhar, não manda mais nada: a Lia manda pelo caminho normal quando a pessoa responder.
    */
   async function mandarSimulacaoNaAbertura(conversa, lead) {
-    if (config.pdfNaAbertura === false || ehLeadExterno(lead) || !precisaExplicarNumeros(lead)) return;
+    if (config.pdfNaAbertura !== true || ehLeadExterno(lead) || !precisaExplicarNumeros(lead)) return;
     const sim = simulacaoDoLead(lead);
     if (!sim) return;
     const nome = primeiroNomePessoa(lead.nome) || '';

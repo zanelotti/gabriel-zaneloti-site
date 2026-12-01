@@ -55,25 +55,30 @@ export function montarAbertura(lead, nomeAssistente = 'Lia', config = {}) {
   const semCalculo = !isPJ && (lead.inss_estimado === null || lead.inss_estimado === undefined);
   const valorAlto = leadValorAlto(lead, config);
 
+  // Com economia calculada: a abertura avisa que a simulação está pronta. Sem pedir confirmação de dados (Gabriel, 29/11).
+  // Padrão (Gabriel, 01/12): pergunta se pode mandar e o PDF vai na 1ª resposta. Com pdfNaAbertura ligado, o PDF vai na hora (bot.js).
+  const comNumeros = precisaExplicarNumeros(lead);
+  const fecho = comNumeros
+    ? config?.pdfNaAbertura === true
+      ? 'Já preparei a sua simulação e vou te mandar agora em PDF.'
+      : 'Já preparei a sua simulação. Posso te mandar por aqui?'
+    : fechoDaAbertura(lead);
+
   let variante;
   let corpo;
 
   if (isPJ) {
     variante = 'PJ';
-    corpo = `Recebi os dados da obra da sua empresa pelo site. Para obra em nome de empresa o caminho de redução é outro, e eu te explico como funciona. ${fechoDaAbertura(lead)}`;
+    corpo = `Recebi os dados da obra da sua empresa pelo site. Para obra em nome de empresa o caminho de redução é outro, e eu te explico como funciona. ${fecho}`;
   } else if (gfipAnterior) {
     variante = 'Obra antes de 10/2021';
-    corpo = `Recebi os dados ${obra} pelo site. Obra iniciada antes de 2021 tem um cálculo diferente, com regras próprias de redução. ${fechoDaAbertura(lead)}`;
+    corpo = `Recebi os dados ${obra} pelo site. Obra iniciada antes de 2021 tem um cálculo diferente, com regras próprias de redução. ${fecho}`;
   } else if (semCalculo) {
     variante = 'Sem estimativa automática';
-    corpo = `Recebi os dados ${obra} pelo site. ${fechoDaAbertura(lead)}`;
-  } else if (precisaExplicarNumeros(lead)) {
-    // Com economia: a simulação em PDF vai logo em seguida (bot.js), sem pedir para confirmar nada.
-    variante = valorAlto ? 'Valor alto' : 'Padrão';
-    corpo = 'Recebi os dados da sua obra pelo site e já preparei a sua simulação. Vou te mandar agora em PDF.';
+    corpo = `Recebi os dados ${obra} pelo site. ${fecho}`;
   } else {
     variante = valorAlto ? 'Valor alto' : 'Padrão';
-    corpo = `Recebi os dados da sua obra pelo site. ${fechoDaAbertura(lead)}`;
+    corpo = `Recebi os dados da sua obra pelo site. ${fecho}`;
   }
 
   return { variante, texto: `${saudacao} ${corpo}` };
