@@ -1,20 +1,50 @@
 import type { CalculatorData, FormErrors } from '@/types/calculator';
 import { maskWhatsApp } from '@/utils/formatters';
 import { CalculatorStep } from './CalculatorStep';
+import { TESTE_ULTIMO_PASSO, valorDisfarcado } from './testeUltimoPasso';
 
 interface LeadFormProps {
   data: Pick<CalculatorData, 'nome' | 'whatsapp'>;
   errors: FormErrors<CalculatorData>;
   onChange: <K extends keyof CalculatorData>(field: K, value: CalculatorData[K]) => void;
+  /** Economia calculada para a obra (só o tamanho do número é usado: o valor mostrado é falso e borrado). null = sem valor. */
+  economia?: number | null;
+}
+
+/** Teste v62: o resultado está pronto, mas o valor só é liberado com nome e WhatsApp. */
+function ResultadoPronto({ economia }: { economia: number | null }) {
+  return (
+    <div className="rounded-xl border border-accent-300 bg-accent-50 p-4">
+      <p className="flex items-center gap-2 text-base font-bold text-accent-800">
+        <svg viewBox="0 0 20 20" className="h-5 w-5 flex-shrink-0" aria-hidden="true">
+          <circle cx="10" cy="10" r="10" fill="currentColor" />
+          <path d="M5.5 10.5l3 3 6-6.5" stroke="#fff" strokeWidth={2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Seu resultado está pronto
+      </p>
+      {economia ? (
+        <>
+          <p className="mt-2 text-sm text-navy-600">Quanto você pode economizar no INSS da sua obra:</p>
+          <p className="mt-1 select-none text-3xl font-extrabold text-navy-900 blur-[7px]" aria-hidden="true">
+            {valorDisfarcado(economia)}
+          </p>
+          <p className="mt-2 text-sm text-navy-600">Informe seu nome e WhatsApp abaixo para liberar o valor.</p>
+        </>
+      ) : (
+        <p className="mt-2 text-sm text-navy-600">Informe seu nome e WhatsApp abaixo para ver o resultado da sua obra.</p>
+      )}
+    </div>
+  );
 }
 
 /** Última etapa da calculadora — para onde enviar a análise (contato + aceite da Política de Privacidade). */
-export function LeadForm({ data, errors, onChange }: LeadFormProps) {
+export function LeadForm({ data, errors, onChange, economia = null }: LeadFormProps) {
   return (
     <CalculatorStep
       title="Último passo"
       description="Informe seu contato para ver o resultado da sua obra."
     >
+      {TESTE_ULTIMO_PASSO && <ResultadoPronto economia={economia} />}
       <div>
         <label htmlFor="nome" className="field-label">
           Nome

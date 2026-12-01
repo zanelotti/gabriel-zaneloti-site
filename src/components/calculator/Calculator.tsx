@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, type FormEvent } from 'react';
 import { Container } from '@/components/ui/Container';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { useCalculatorForm } from '@/hooks/useCalculatorForm';
@@ -7,6 +7,8 @@ import { LeadForm } from './LeadForm';
 import { ObraDataStep } from './ObraDataStep';
 import { AreasStep } from './AreasStep';
 import { Confirmacao } from './Confirmacao';
+import { calculateINSS } from '@/services/calculateINSS';
+import { NOME_DO_TESTE, TESTE_ULTIMO_PASSO } from './testeUltimoPasso';
 
 /** O que vem na análise (a promessa das 24h precisa dizer o que a pessoa recebe). */
 const NA_ANALISE = [
@@ -50,6 +52,32 @@ export function Calculator({ embedded = false, onResultChange }: CalculatorProps
   useEffect(() => {
     onResultChange?.(enviado);
   }, [enviado, onResultChange]);
+
+  // Teste v62: economia da obra para o quadro "Seu resultado está pronto" (o número na tela é falso e borrado).
+  const ultimoPassoAberto = TESTE_ULTIMO_PASSO && !enviado && step === 3;
+  const economiaDaObra = useMemo(() => {
+    if (!ultimoPassoAberto) return null;
+    try {
+      const r = calculateINSS(data);
+      return r && r.economiaEstimada > 0 ? r.economiaEstimada : null;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ultimoPassoAberto]);
+
+  // No celular, o botão flutuante do WhatsApp some enquanto o último passo está aberto (CSS em index.css).
+  // E a gravação do Clarity ganha a marca do teste, para comparar antes/depois.
+  useEffect(() => {
+    if (!ultimoPassoAberto) return;
+    document.body.classList.add('ultimo-passo-aberto');
+    try {
+      window.clarity?.('set', 'teste_ultimo_passo', NOME_DO_TESTE);
+    } catch {
+      /* sem Clarity, sem problema */
+    }
+    return () => document.body.classList.remove('ultimo-passo-aberto');
+  }, [ultimoPassoAberto]);
 
   const cartaoRef = useRef<HTMLDivElement>(null);
   const formContatoRef = useRef<HTMLFormElement>(null);
@@ -160,14 +188,23 @@ export function Calculator({ embedded = false, onResultChange }: CalculatorProps
 
       {!enviado && step === 3 && (
         <form ref={formContatoRef} onSubmit={handleSubmit} noValidate>
-          <LeadForm data={data} errors={errors} onChange={updateField} />
+          <LeadForm data={data} errors={errors} onChange={updateField} economia={economiaDaObra} />
           {/*
             O botão de enviar precisa estar SEMPRE na tela: o Clarity mostrou gente preenchendo nome e WhatsApp e
             indo embora sem apertar (no PC o botão ficava abaixo da dobra; no celular, escondido pelo teclado).
             No celular ele fica "grudado" no rodapé da tela enquanto o formulário estiver visível (com espaço à
             direita para não ficar embaixo do botão flutuante do WhatsApp). No PC volta ao normal.
           */}
-          <div className="sticky bottom-0 z-30 -mx-5 mt-6 border-t border-navy-100 bg-white py-3 pl-5 pr-16 sm:static sm:mx-0 sm:mt-8 sm:border-0 sm:bg-transparent sm:p-0">
+          <div
+            className={`sticky bottom-0 z-30 -mx-5 mt-6 border-t border-navy-100 bg-white py-3 pl-5 sm:static sm:mx-0 sm:mt-8 sm:border-0 sm:bg-transparent sm:p-0 ${
+              TESTE_ULTIMO_PASSO ? 'pr-5' : 'pr-16'
+            }`}
+          >
+            {TESTE_ULTIMO_PASSO && (
+              <p className="mb-2 text-center text-sm font-semibold text-accent-700">
+                <span aria-hidden="true">🔒 </span>Grátis e sem compromisso. Você não paga nada adiantado.
+              </p>
+            )}
             <button ref={botaoEnviarRef} type="submit" className="btn-primary w-full" disabled={isSubmitting}>
               {isSubmitting ? 'Enviando...' : 'Ver o resultado da minha obra'}
             </button>
@@ -176,7 +213,7 @@ export function Calculator({ embedded = false, onResultChange }: CalculatorProps
             <button type="button" onClick={goBack} className="btn-outline w-full sm:w-auto" disabled={isSubmitting}>
               Voltar
             </button>
-            <p className="text-center text-xs text-navy-400 sm:text-right">Sem custo e sem compromisso.</p>
+            {!TESTE_ULTIMO_PASSO && <p className="text-center text-xs text-navy-400 sm:text-right">Sem custo e sem compromisso.</p>}
           </div>
         </form>
       )}
