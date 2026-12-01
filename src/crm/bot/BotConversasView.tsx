@@ -39,6 +39,11 @@ function formatHora(iso: string): string {
   });
 }
 
+/** Tira acentos e deixa minúsculo, pra "joao" achar "João". */
+function normalizarTexto(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
 function rotuloEstado(c: BotConversa): { texto: string; classe: string } {
   if (estaEmEspera(c)) return { texto: 'Passou para você', classe: 'bg-amber-100 text-amber-800' };
   switch (c.estado) {
@@ -56,6 +61,8 @@ function rotuloEstado(c: BotConversa): { texto: string; classe: string } {
 export function BotConversasView({ leads, conversas, resumo, onChange }: BotConversasViewProps) {
   const [filtro, setFiltro] = useState<Filtro>('todas');
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
+  const [pesquisa, setPesquisa] = useState('');
+  const pesquisando = pesquisa.trim().length > 0;
 
   const nomePorLead = useMemo(() => new Map(leads.map((l) => [l.id, l.nome])), [leads]);
 
@@ -69,7 +76,24 @@ export function BotConversasView({ leads, conversas, resumo, onChange }: BotConv
   const aguardandoVoce = (c: BotConversa): boolean =>
     (estaEmEspera(c) || c.estado === 'humano') && ultimaPorConversa.get(c.id)?.direcao === 'lead';
 
+  const whatsappPorLead = useMemo(() => new Map(leads.map((l) => [l.id, l.whatsapp || ''])), [leads]);
+
+  /**
+   * Pesquisa pelo nome (cadastro ou nome que a pessoa disse ao bot, sem acento) ou pelo número (só os dígitos:
+   * "99734", "(21) 99734" e "5521997341731" acham a mesma conversa). Pesquisando, procura em todas as conversas.
+   */
+  const bateComPesquisa = (c: BotConversa): boolean => {
+    const termo = normalizarTexto(pesquisa);
+    if (!termo) return true;
+    const nomes = `${nomePorLead.get(c.leadId) || ''} ${c.nomeContato || ''}`;
+    if (normalizarTexto(nomes).includes(termo)) return true;
+    const digitos = pesquisa.replace(/\D/g, '');
+    if (digitos.length < 3) return false;
+    return [c.telefone, whatsappPorLead.get(c.leadId) || ''].some((t) => t.replace(/\D/g, '').includes(digitos));
+  };
+
   const lista = conversas.filter((c) => {
+    if (pesquisando) return bateComPesquisa(c);
     if (filtro === 'voce') return estaEmEspera(c) || c.estado === 'humano';
     if (filtro === 'ativas') return c.estado === 'ativa' && !estaEmEspera(c);
     if (filtro === 'encerradas') return c.estado === 'encerrada' || c.estado === 'optout';
@@ -86,7 +110,49 @@ export function BotConversasView({ leads, conversas, resumo, onChange }: BotConv
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
       <aside className="rounded-xl2 border border-navy-100 bg-white shadow-soft">
-        <div className="flex flex-wrap gap-1 border-b border-navy-100 p-3">
+        {/* Barra de pesquisa: acha a conversa pelo nome ou pelo número. */}
+        <div className="border-b border-navy-100 p-3">
+          <label className="relative block">
+            <span className="sr-only">Pesquisar conversa</span>
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400"
+              aria-hidden="true"
+            >
+              <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth={2} />
+              <path d="M14 14l4 4" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+            </svg>
+            <input
+              type="text"
+              inputMode="search"
+              autoComplete="off"
+              value={pesquisa}
+              onChange={(e) => setPesquisa(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setPesquisa('');
+              }}
+              placeholder="Pesquisar por nome ou número"
+              className="w-full rounded-full border border-navy-200 bg-white py-2.5 pl-10 pr-10 text-sm text-navy-900 placeholder:text-navy-400 focus:border-navy-400 focus:outline-none"
+            />
+            {pesquisando && (
+              <button
+                type="button"
+                onClick={() => setPesquisa('')}
+                aria-label="Limpar pesquisa"
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-navy-400 hover:bg-navy-100 hover:text-navy-700"
+              >
+                ×
+              </button>
+            )}
+          </label>
+          {pesquisando && (
+            <p className="mt-2 px-1 text-xs text-navy-500">
+              {lista.length === 1 ? '1 conversa encontrada' : `${lista.length} conversas encontradas`} (em todas as abas)
+            </p>
+          )}
+        </div>
+        <div className={`flex flex-wrap gap-1 border-b border-navy-100 p-3 ${pesquisando ? 'opacity-40' : ''}`}>
           {FILTROS.map((f) => (
             <button
               key={f.id}
@@ -100,7 +166,9 @@ export function BotConversasView({ leads, conversas, resumo, onChange }: BotConv
           ))}
         </div>
         <ul className="max-h-[70vh] overflow-y-auto">
-          {lista.length === 0 && <li className="p-6 text-center text-sm text-navy-400">Nenhuma conversa aqui.</li>}
+          {lista.length === 0 && (
+            <li className="p-6 text-center text-sm text-navy-400">{pesquisando ? 'Nenhuma conversa com esse nome ou número.' : 'Nenhuma conversa aqui.'}</li>
+          )}
           {lista.map((c) => {
             const r = rotuloEstado(c);
             return (
