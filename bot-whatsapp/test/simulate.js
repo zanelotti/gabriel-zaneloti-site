@@ -148,6 +148,7 @@ function criarStoreMemoria() {
       const c = conversas.find((x) => x.id === id);
       c.estado = estado;
       if (obs !== undefined) c.observacao = obs;
+      c.atualizado_em = new Date().toISOString();
     },
     async addMensagem(m) {
       mensagens.push({ id: mensagens.length + 1, ...m, criado_em: new Date().toISOString() });
@@ -168,7 +169,7 @@ function criarStoreMemoria() {
       if (nota) l.notas = `${l.notas ? `${l.notas}\n` : ''}${nota}`;
     },
     async conversasParaFollowup() {
-      return conversas.filter((c) => c.estado === 'ativa' && (c.followup_nivel ?? 0) < MAX_FOLLOWUPS);
+      return conversas.filter((c) => c.estado === 'ativa');
     },
     async registrarFollowup(id, nivel) {
       Object.assign(conversas.find((c) => c.id === id), { followup_nivel: nivel, ultimo_followup_em: new Date().toISOString() });
@@ -1525,7 +1526,7 @@ await teste('abertura: apresenta a Lia, diz que já preparou a simulação e NÃ
   assert.equal(a.variante, 'Padrão');
   const t = a.texto.replace(/\u00a0/g, ' ');
   assert.match(t, /^Oi, Maria, tudo bem\? Aqui é Lia, assistente do Gabriel Zaneloti/);
-  assert.match(t, /já preparei a sua simulação\. Vou te mandar agora em PDF\.$/);
+  assert.match(t, /Já preparei a sua simulação\. Posso te mandar por aqui\?$/);
   assert.doesNotMatch(t, /confirm|Está certo/i);
   assert.equal(validarSaida(a.texto, l).ok, true, 'passa nas travas');
   assert.doesNotMatch(a.texto, /honor[aá]rio|12%|R\$|parcel|reuni[aã]o/i);
@@ -1540,7 +1541,7 @@ await teste('abertura nunca traz valores nem parcelamento e nunca pede confirma�
     assert.doesNotMatch(a.texto, /confirm|Está certo|é isso mesmo/i, a.texto);
     assert.equal(validarSaida(a.texto, l).ok, true, a.texto);
   }
-  assert.match(montarAbertura(lead({ data_inicio: '2018-02-01' }), 'Lia').texto, /CND para averbar/, 'obra concluída: pergunta da CND');
+  assert.match(montarAbertura(lead({ data_inicio: '2018-02-01', economia_estimada: null }), 'Lia').texto, /CND para averbar/, 'obra concluída sem economia: pergunta da CND');
   assert.match(montarAbertura(lead({ data_fim: '2030-01-01', inss_estimado: null, economia_estimada: null }), 'Lia').texto, /CNO aberto/, 'obra em andamento: pergunta do CNO');
   assert.match(montarAbertura(lead({ area_principal: null, inss_estimado: null, economia_estimada: null }), 'Lia').texto, /me passa a metragem/, 'sem metragem: pede (não confirma)');
 });
@@ -3126,7 +3127,7 @@ await teste('fluxo completo: ela passa os dados, o bot envia a simulação na co
   ctx.bot.pararTimers();
 
   const novas = ctx.wa.enviados.slice(antes).map((m) => m.texto);
-  assert.equal(novas.length, 6, 'a economia em % em 5 mensagens curtas (v51 + parcelamento na v55) + a continuação; os reais vão no PDF');
+  assert.equal(novas.length, 2, 'uma mensagem da economia (com normativa e parcelamento) + a continuação; os reais vão no PDF (v59: sem inundar)');
   assert.equal(ctx.wa.arquivos.length, 1, 'o PDF da simulação foi enviado');
   assert.equal(ctx.wa.arquivos[0].depoisDe, antes, 'o PDF sai antes das mensagens');
   assert.match(novas[0], /^Carlos, olha que notícia boa: .*cai \d+%/);
@@ -3312,18 +3313,17 @@ await teste('depois do PDF a Lia mostra a economia em % em mensagens curtas, emp
   ctx.bot.pararTimers();
   const novos = ctx.wa.enviados.slice(antes).map((m) => m.texto);
   assert.equal(ctx.wa.arquivos[0].depoisDe, antes, 'o PDF vem primeiro');
-  assert.ok(novos.length >= 5, 'várias mensagens separadas + a pergunta');
-  assert.match(novos[0], /cai 52%\. Mais da metade!/);
+  assert.equal(novos.length, 2, 'uma mensagem da economia + a pergunta (sem inundar o cliente, Gabriel 01/12)');
+  assert.match(novos[0], /cai 52%, mais da metade\./);
   assert.match(novos.join(' '), /Instrução Normativa RFB 2\.021\/2021/);
-  assert.match(novos.join(' '), /não dá para deixar passar/);
   assert.match(novos.at(-1), /CND/);
   for (const m of novos) {
-    assert.ok(m.length < 160, `mensagem curta: ${m}`);
+    assert.ok(m.length < 260, `mensagem curta: ${m}`);
     assert.doesNotMatch(m, /R\$|estimativ|cerca de|aproximad|confirm|análise/i);
     assert.ok(validarSaida(m, l).ok, `passa nas travas: ${m} ${validarSaida(m, l).motivo || ''}`);
   }
   assert.deepEqual(mensagensDaEconomia({ nome: 'x', r: { economiaEstimada: 0, percentualReducao: 0 } }), [], 'sem economia, não manda');
-  assert.match(mensagensDaEconomia({ nome: 'sandro silva', r: { economiaEstimada: 9000, percentualReducao: 31.6 } })[0], /^Sandro, olha que notícia boa: com o planejamento, o INSS da sua obra cai 32%\.$/);
+  assert.match(mensagensDaEconomia({ nome: 'sandro silva', r: { economiaEstimada: 9000, percentualReducao: 31.6 } })[0], /^Sandro, olha que notícia boa: com o planejamento, o INSS da sua obra cai 32%\. Tudo dentro/);
   assert.match(ctx.client.chamadas[1].messages.map((m) => JSON.stringify(m.content)).join(' '), /NÃO repita/, 'o modelo sabe que a economia já foi dita');
 });
 
@@ -3333,7 +3333,6 @@ await teste('v55: depois do PDF vem o parcelamento (60x se a obra está pronta; 
   const andamento = mensagensDaEconomia({ nome: 'Ana', r: { economiaEstimada: 9000, percentualReducao: 40, parcelamento: null } });
   assert.ok(andamento.some((m) => /mês a mês, conforme a obra avança/.test(m)));
   assert.ok(!andamento.some((m) => /parcel/.test(m)), 'obra em andamento não fala em parcelar');
-  assert.match(pronta.at(-1), /não dá para deixar passar/);
 });
 
 await teste('v55: o lembrete é escrito a partir da conversa; 3º e 7º perguntam se desistiu; "PARAR" encerra', async () => {
@@ -3621,7 +3620,7 @@ await teste('lead da calculadora com economia: abertura, PDF, economia e a pergu
   const textos = ctx.wa.enviados.map((m) => m.texto);
   assert.equal(ctx.wa.arquivos.length, 1, 'PDF enviado logo depois da abertura');
   assert.equal(ctx.wa.arquivos[0].depoisDe, 1, 'o PDF vem logo depois da abertura');
-  assert.match(textos[0], /Vou te mandar agora em PDF/);
+  assert.match(textos[0], /vou te mandar agora em PDF/i);
   assert.match(textos.join(' '), /cai 52%/);
   assert.match(textos.at(-1), /CND para averbar/);
   for (const t of textos) assert.doesNotMatch(t, /confirm|Está certo|é isso mesmo|R\$/i, t);
@@ -3702,6 +3701,70 @@ await teste('parceiro novo recebe no WhatsApp o link exclusivo e a mensagem pron
   await ctx2.bot.processarNovosParceiros();
   assert.equal(ctx.wa.enviados.length + ctx2.wa.enviados.length, 5, 'nunca repete, nem depois de reiniciar');
   assert.equal(mensagensDoParceiro({ nome: '', codigo: 'x-1' })[0].startsWith('Oi! Aqui é a Lia'), true);
+});
+
+// ---------- v58: a Lia espera o cliente responder antes do PDF (Gabriel, 01/12, caso Lucilene) ----------
+console.log('\nPDF só depois da resposta (v58)');
+
+await teste('padrão: a abertura pergunta se pode mandar a simulação e nada mais sai até o cliente responder', async () => {
+  const ctx = montar({ cfg: { pdfNaAbertura: undefined } });
+  const l = lead({ nome: 'Lucilene Souza', data_inicio: '2019-03-01', data_fim: '2024-06-01' });
+  await abrir(ctx, l);
+  ctx.bot.pararTimers();
+  assert.equal(ctx.wa.enviados.length, 1, 'só a abertura');
+  assert.equal(ctx.wa.arquivos.length, 0, 'sem PDF antes da resposta');
+  const t = ctx.wa.enviados[0].texto;
+  assert.match(t, /Posso te mandar por aqui\?$/);
+  assert.doesNotMatch(t, /CND|confirm/i, 'obra antiga com economia: não faz a pergunta da CND na abertura (ela vem depois do PDF)');
+  assert.match(montarSistema(l, config), /Na 1ª resposta dela .* use enviar_simulacao_pdf DIRETO/);
+});
+
+await teste('economia pequena não vira "redução grande de verdade"', () => {
+  const pequena = mensagensDaEconomia({ nome: 'lucilene', r: { economiaEstimada: 2000, percentualReducao: 8 } });
+  assert.match(pequena[0], /cai 8%\. Tudo dentro/);
+  assert.doesNotMatch(pequena.join(' '), /grande de verdade/);
+  assert.equal(pequena.length, 1, 'uma mensagem só');
+  for (const m of pequena) assert.ok(validarSaida(m, lead()).ok, m);
+});
+
+// ---------- v61: conversa devolvida retoma o acompanhamento (Gabriel, 01/12) ----------
+console.log('\nConversa devolvida (v61)');
+
+await teste('o Gabriel falou por último: depois de 1 dia sem resposta a Lia manda o lembrete', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'humano', texto: 'Oi, aqui é o Gabriel. Conseguiu ver a simulação?' });
+  envelhecer(ctx, 25);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.equal(c.followup_nivel, 1);
+  assert.equal(ctx.wa.enviados.at(-1).jid.split('@')[0], c.telefone);
+});
+
+await teste('conversa que já tinha todos os lembretes: o Gabriel assume, fala e devolve; a Lia recomeça do 1º lembrete', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  Object.assign(c, { followup_nivel: MAX_FOLLOWUPS, ultimo_followup_em: horasAtras(200) });
+  envelhecer(ctx, 100);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 0, 'sem mudança: continua parada');
+  await ctx.bot.assumir(c.id);
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'humano', texto: 'Oi! Ainda tem interesse em regularizar a obra?' });
+  await ctx.bot.devolver(c.id);
+  ctx.bot.pararTimers();
+  assert.equal(c.followup_nivel, 0, 'devolver recomeça a contagem');
+  envelhecer(ctx, 25);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.equal(c.followup_nivel, 1);
+});
+
+await teste('conversa devolvida antes da v61 (nível alto) em que o Gabriel falou depois do último lembrete também recomeça', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  Object.assign(c, { followup_nivel: MAX_FOLLOWUPS, ultimo_followup_em: horasAtras(300), atualizado_em: horasAtras(30) });
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'humano', texto: 'Oi, tudo bem? Posso ajudar em algo?' });
+  envelhecer(ctx, 26);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  assert.equal(c.followup_nivel, 1);
+  assert.equal(proximoFollowup({ nivelAtual: 0, ultimaDirecao: 'lead', ultimaEm: horasAtras(99), agora: AGORA.getTime() }), null, 'cliente esperando: quem responde é a Lia, não o lembrete');
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);
