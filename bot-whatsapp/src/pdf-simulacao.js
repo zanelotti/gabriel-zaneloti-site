@@ -230,7 +230,7 @@ export async function gerarPdfSimulacao({ nome = '', dados, r, hoje = new Date()
     const cartoes = [
       ['Sem planejamento (Receita)', reais(r.inssEstimado), false],
       ['Com o planejamento', reais(r.valorAposReducao), false],
-      ['Economia estimada', reais(r.economiaEstimada), true],
+      ['Sua economia', reais(r.economiaEstimada), true],
       ['Redução', `${Math.round(Number(r.percentualReducao) || 0)}%`, true],
     ];
     cartoes.forEach(([rot, val, dest], i) => {

@@ -92,7 +92,7 @@ export const FERRAMENTAS = [
 export const FERRAMENTA_SIMULACAO = {
   name: 'calcular_simulacao',
   description:
-    'Faz a simulação do INSS da obra com os dados que a pessoa informou na conversa. O sistema calcula, ENVIA a simulação para a pessoa no WhatsApp, manda por e-mail para o Gabriel e registra os dados no card. Você NÃO escreve os números. Para pessoa física precisa de: estado, destinacao, tipo_obra, categoria, area_principal e data_inicio. Para empresa (PJ) só registra o tipo e os dados que já tiver (não há simulação com valores). Se faltar algo, devolve o que falta: pergunte só isso. Se a pessoa corrigir um dado depois, chame de novo com todos os dados corrigidos.',
+    'Faz a simulação do INSS da obra com os dados que a pessoa informou na conversa. O sistema calcula, ENVIA a simulação para a pessoa no WhatsApp, manda por e-mail para o Gabriel e registra os dados no card. Você NÃO escreve os números. Para pessoa física precisa de: estado, destinacao, area_principal e data_inicio. tipo_obra e categoria: passe só se a pessoa disse; se não disse, NÃO pergunte (o sistema usa alvenaria e obra nova). Para empresa (PJ) só registra o tipo e os dados que já tiver (não há simulação com valores). Se faltar algo, devolve o que falta: pergunte só isso. Se a pessoa corrigir um dado depois, chame de novo com todos os dados corrigidos.',
   input_schema: {
     type: 'object',
     properties: {

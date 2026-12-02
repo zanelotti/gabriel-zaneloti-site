@@ -89,6 +89,8 @@ export function buildConfirmacaoWhatsAppMessageText(data: CalculatorData): strin
     `Início da obra: ${formatDateBR(data.dataInicio)}`,
     `Fim da obra: ${formatDateBR(data.dataFim)}`,
     `Responsável: ${RESPONSAVEL_LABEL[data.responsavel] ?? 'Não informado'}`,
+    `Tipo de obra: ${TIPO_OBRA_LABEL[data.tipoObra] ?? 'Alvenaria'}`,
+    `Categoria da obra: ${CATEGORIA_LABEL[data.categoria] ?? 'Obra nova'}`,
     `Estado: ${estadoLabel(data.estado)}`,
     `Destinação: ${DESTINACAO_LABEL[data.destinacao] ?? 'Não informado'}`,
     `Área principal: ${formatArea(data.areaPrincipal)}`,

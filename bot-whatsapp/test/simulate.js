@@ -3194,6 +3194,20 @@ await teste('depois da simulação o assistente passa a tratar como lead com nú
   assert.ok(ctx.client.chamadas[2].tools.some((f) => f.name === 'calcular_simulacao'), 'ainda pode corrigir os dados');
 });
 
+await teste('v66: mensagem da tela final sem tipo e categoria: a simulação sai direto com alvenaria e obra nova', async () => {
+  const { tipo_obra, categoria, ...semTipo } = DADOS_SIM;
+  const { ctx, c } = await conversaDoBotao([
+    [uso('calcular_simulacao', semTipo)],
+    texto('Pronto, te mandei a simulação em PDF.'),
+  ]);
+  await chegou(ctx, 'Nome: Simone\nInício da obra: 03/2023\nFim da obra: 12/2024\nResponsável: Pessoa Física\nEstado: SP\nDestinação: Residencial unifamiliar\nÁrea principal: 241,87 m²');
+  await ctx.bot.responder(c.id);
+  ctx.bot.pararTimers();
+  const hist = ctx.store.mensagens.filter((m) => m.conversa_id === c.id && m.direcao === 'bot');
+  assert.ok(hist.some((m) => m.texto === '[arquivo enviado: PDF da simulação]'), 'o PDF saiu sem perguntar tipo e categoria');
+  assert.match(ctx.client.chamadas[0].system, /NUNCA pergunte\. Se ela não disse, a simulação usa alvenaria e obra nova/);
+});
+
 await teste('falta dado: a ferramenta devolve o que falta e nada é enviado nem gravado como simulação', async () => {
   const { ctx, c, lead0 } = await conversaDoBotao([
     [uso('calcular_simulacao', { responsavel: 'PF', estado: 'SP', area_principal: 120 })],
@@ -3206,7 +3220,7 @@ await teste('falta dado: a ferramenta devolve o que falta e nada é enviado nem 
   assert.equal(ctx.wa.enviados.length, antes + 1, 'só a pergunta do assistente');
   assert.equal(ctx.store.leads.get(lead0.id).inss_estimado, undefined);
   const resultado = ctx.client.chamadas[1].messages.at(-1).content[0].content;
-  assert.match(resultado, /"faltando":\["destinacao","tipo_obra","categoria","data_inicio"\]/);
+  assert.match(resultado, /"faltando":\["destinacao","data_inicio"\]/);
   assert.equal(ctx.avisos.filter((a) => /^Simulação feita pelo bot/.test(a.tipo)).length, 0);
 });
 

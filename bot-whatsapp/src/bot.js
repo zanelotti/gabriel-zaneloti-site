@@ -954,7 +954,8 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       },
       // Simulação do INSS feita na conversa (quem chegou pelo botão do site): calcula, ENVIA ao cliente, avisa o Gabriel por e-mail e preenche o card.
       calcular_simulacao: async (args) => {
-        const entrada = normalizarEntrada(args);
+        // Pedido do Gabriel (02/12): tipo construtivo e categoria que a pessoa não informou NUNCA viram pergunta: vale alvenaria e obra nova.
+        const entrada = normalizarEntrada({ ...args, tipo_obra: args?.tipo_obra || 'alvenaria', categoria: args?.categoria || 'obra_nova' });
         if (!entrada.ok) return { ok: false, erro: entrada.erro, ...(entrada.faltando ? { faltando: entrada.faltando } : {}) };
         const { dados } = entrada;
         const origem = origemDoLead(lead);
