@@ -270,7 +270,14 @@ class Painel : Form
                     {
                         if (entrada != null) w.Write(entrada.Replace("\r\n", "\n"));
                     }
-                    p.WaitForExit();
+                    // Nunca espera para sempre: 15 minutos é muito mais do que qualquer passo leva.
+                    if (!p.WaitForExit(15 * 60 * 1000))
+                    {
+                        try { p.Kill(); } catch { }
+                        r.Codigo = -2;
+                        r.Saida = "Demorou demais e eu parei este passo (" + Path.GetFileName(exe) + ").";
+                        return r;
+                    }
                     r.Codigo = p.ExitCode;
                     r.Saida = (tOut.Result + "\n" + tErr.Result).Trim();
                 }
@@ -318,7 +325,7 @@ class Painel : Form
         var r = await NoServidor(
             "echo \"ESTADO=$(systemctl is-active " + Cfg.Servico + ")\"\n" +
             "echo \"DESDE=$(systemctl show " + Cfg.Servico + " -p ActiveEnterTimestamp --value)\"\n" +
-            "echo \"WHATS=$(journalctl -u " + Cfg.Servico + " -n 400 --no-pager -o cat | grep '\\[whatsapp\\]' | tail -1)\"\n");
+            "echo \"WHATS=$(journalctl -u " + Cfg.Servico + " -n 400 --no-pager -o cat | grep -E '\\[whatsapp\\] (conectado|conexão caiu|reconectando|A sessão|desconectado há)' | tail -1)\"\n");
         if (SemAcesso(r)) return;
         string estado = Pegar(r.Saida, "ESTADO"), desde = Pegar(r.Saida, "DESDE"), whats = Pegar(r.Saida, "WHATS");
         string hora = DateTime.Now.ToString("HH:mm");
@@ -442,7 +449,10 @@ class Painel : Form
         Escrever(r.Saida);
         if (!r.Ok && !Regex.IsMatch(r.Saida, "nothing to commit|nada a submeter|nothing added", RegexOptions.IgnoreCase))
         { Escrever("Parei: o commit falhou."); return; }
-        r = await Rodar(Git, "push", null, Cfg.Repo);
+        // O GitHub recebe sozinho, toda madrugada, a atualização da Selic: junta essas mudanças antes de enviar.
+        var rp = await Rodar(Git, "pull --rebase --autostash origin main", null, Cfg.Repo);
+        if (!rp.Ok) { Escrever(rp.Saida); await Rodar(Git, "rebase --abort", null, Cfg.Repo); Escrever("Parei: não consegui juntar as mudanças do GitHub. Me mande um print disto."); return; }
+        r = await Rodar(Git, "push origin HEAD:main", null, Cfg.Repo);
         Escrever(r.Saida);
         if (!r.Ok) { Escrever("Parei: o push falhou. Os arquivos já estão no PC; me mande um print disto."); return; }
 
@@ -481,8 +491,8 @@ class Painel : Form
         }
         catch { }
         Escrever(">> Atualização instalada.");
-        await ProtegerServidor();
         await Verificar();
+        await ProtegerServidor();
     }
 
     // Uma vez só: liga o fail2ban (bloqueia por 1 hora quem erra a senha 5 vezes, ou seja, os robôs) e deixa o
@@ -490,8 +500,12 @@ class Painel : Form
     // Quem entra pelo Painel usa chave (não erra senha) e o IP de quem está instalando fica liberado.
     async Task ProtegerServidor()
     {
+        // Só tenta uma vez por semana neste computador (antes tentava a cada instalação e o Painel parecia travado).
+        string marca = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PainelDaLia", "protecao.txt");
+        try { if (File.Exists(marca) && (DateTime.Now - File.GetLastWriteTime(marca)).TotalDays < 7) return; } catch { }
+        try { Directory.CreateDirectory(Path.GetDirectoryName(marca)); File.WriteAllText(marca, DateTime.Now.ToString("o")); } catch { }
         var r = await NoServidor(
-            "[ -f /etc/fail2ban/jail.d/lia.conf ] && systemctl is-active --quiet fail2ban && exit 0\n" +
+            "[ -f /etc/fail2ban/jail.d/lia.conf ] && systemctl is-active --quiet fail2ban && [ -f /etc/ssh/sshd_config.d/11-lia-conexoes.conf ] && exit 0\n" +
             "echo '>> Protegendo o servidor contra robôs (só desta vez, leva cerca de 1 minuto)...'\n" +
             "MEU_IP=$(echo $SSH_CLIENT | cut -d' ' -f1)\n" +
             "export DEBIAN_FRONTEND=noninteractive\n" +
@@ -500,8 +514,9 @@ class Painel : Form
             "mkdir -p /etc/fail2ban/jail.d\n" +
             "printf '[sshd]\\nenabled = true\\nbackend = systemd\\nmaxretry = 5\\nfindtime = 10m\\nbantime = 1h\\nignoreip = 127.0.0.1/8 ::1 %s\\n' \"$MEU_IP\" > /etc/fail2ban/jail.d/lia.conf\n" +
             "systemctl enable fail2ban >/dev/null 2>&1; systemctl restart fail2ban >/dev/null 2>&1; sleep 3\n" +
-            "printf 'MaxStartups 50:30:200\\nLoginGraceTime 20\\n' > /etc/ssh/sshd_config.d/10-lia.conf\n" +
-            "if /usr/sbin/sshd -t >/dev/null 2>&1; then systemctl reload ssh >/dev/null 2>&1 || true; else rm -f /etc/ssh/sshd_config.d/10-lia.conf; fi\n" +
+            "printf 'MaxStartups 50:30:200\\nLoginGraceTime 20\\n' > /etc/ssh/sshd_config.d/11-lia-conexoes.conf\n" +
+            "if [ -s /root/.ssh/authorized_keys ]; then printf 'PasswordAuthentication no\\nKbdInteractiveAuthentication no\\nPermitRootLogin prohibit-password\\n' > /etc/ssh/sshd_config.d/10-lia.conf; fi\n" +
+            "if /usr/sbin/sshd -t >/dev/null 2>&1; then systemctl reload ssh >/dev/null 2>&1 || true; else rm -f /etc/ssh/sshd_config.d/11-lia-conexoes.conf; fi\n" +
             "if systemctl is-active --quiet fail2ban; then echo 'Proteção ligada: robôs que errarem a senha ficam bloqueados por 1 hora.';\n" +
             "else rm -f /etc/fail2ban/jail.d/lia.conf; echo 'Aviso: não consegui ligar a proteção agora (a Lia está ok). Tento de novo na próxima atualização.'; fi\n");
         if (r.Codigo == 255 || r.Codigo == -1) return; // sem conexão: tenta na próxima atualização
