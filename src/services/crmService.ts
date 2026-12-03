@@ -303,15 +303,23 @@ export const crmTrafficService = {
     const desde = new Date();
     desde.setDate(desde.getDate() - 180);
 
-    const { data, error } = await client
-      .from('page_views')
-      .select('*')
-      .gte('created_at', desde.toISOString())
-      .order('created_at', { ascending: false })
-      .limit(20000);
-
-    if (error) throw error;
-    return (data as PageViewRow[]).map(rowToPageView);
+    // O Supabase devolve no máximo 1.000 linhas por consulta: busca em páginas de 1.000 até acabar (teto de 20.000).
+    const PAGINA = 1000;
+    const linhas: PageViewRow[] = [];
+    for (let inicio = 0; inicio < 20000; inicio += PAGINA) {
+      const { data, error } = await client
+        .from('page_views')
+        .select('*')
+        .gte('created_at', desde.toISOString())
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(inicio, inicio + PAGINA - 1);
+      if (error) throw error;
+      const pagina = (data ?? []) as PageViewRow[];
+      linhas.push(...pagina);
+      if (pagina.length < PAGINA) break;
+    }
+    return linhas.map(rowToPageView);
   },
 };
 

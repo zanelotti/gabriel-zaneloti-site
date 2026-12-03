@@ -76,7 +76,15 @@ export function Calculator({ embedded = false, onResultChange }: CalculatorProps
     } catch {
       /* sem Clarity, sem problema */
     }
-    return () => document.body.classList.remove('ultimo-passo-aberto');
+    // Além da regra do CSS, esconde direto no próprio botão (02/12: no Clarity ele ainda aparecia em um Android).
+    // Vale para tela de até 1023 px (celular e tablet, em pé ou deitado).
+    const botoes = Array.from(document.querySelectorAll<HTMLElement>("a[aria-label='Falar no WhatsApp']"));
+    const telaPequena = window.matchMedia('(max-width: 1023px)').matches;
+    if (telaPequena) botoes.forEach((b) => b.style.setProperty('display', 'none', 'important'));
+    return () => {
+      document.body.classList.remove('ultimo-passo-aberto');
+      botoes.forEach((b) => b.style.removeProperty('display'));
+    };
   }, [ultimoPassoAberto]);
 
   const cartaoRef = useRef<HTMLDivElement>(null);

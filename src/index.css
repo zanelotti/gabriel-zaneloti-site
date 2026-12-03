@@ -88,8 +88,8 @@
 }
 
 /* Teste v62 (testeUltimoPasso.ts): no celular, o botão flutuante do WhatsApp some enquanto o "Último passo" está aberto. */
-@media (max-width: 639px) {
+@media (max-width: 1023px) {
   body.ultimo-passo-aberto a[aria-label='Falar no WhatsApp'] {
-    display: none;
+    display: none !important;
   }
 }
