@@ -16,7 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarSite } from '../src/site.js';
-import { deveTratarUpsert, horarioDaMensagem, midiaLegivel } from '../src/whatsapp.js';
+import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda } from '../src/whatsapp.js';
 import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
@@ -3805,6 +3805,13 @@ await teste('v64: mensagem que chegou com o bot desconectado (append) é respond
   assert.equal(deveTratarUpsert('append', msg(5, true), agora), false, 'o que saiu do próprio número não é tratado de novo');
   assert.equal(deveTratarUpsert('append', { key: {} }, agora), false, 'sem horário: ignora');
   assert.equal(horarioDaMensagem({ messageTimestamp: { low: 1764608100, high: 0 } }), 1764608100000, 'aceita Long');
+});
+
+await teste('v69: quedas do WhatsApp ganham um motivo em português', () => {
+  assert.match(motivoDaQueda(440), /outra sessão/);
+  assert.match(motivoDaQueda(401), /QR/);
+  assert.equal(motivoDaQueda(999, 'Stream Errored'), 'Stream Errored');
+  assert.equal(motivoDaQueda(undefined), 'motivo desconhecido');
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

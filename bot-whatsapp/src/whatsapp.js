@@ -60,14 +60,49 @@ export function deveTratarUpsert(type, m, agora = Date.now()) {
   return h > 0 && agora - h <= JANELA_OFFLINE_MS;
 }
 
+/** Texto simples para o código de queda do WhatsApp (fica registrado em bot_estado.whatsapp_quedas). */
+export function motivoDaQueda(codigo, mensagem = '') {
+  const nomes = {
+    401: 'desconectado pelo celular (precisa ler o QR de novo)',
+    403: 'acesso recusado pelo WhatsApp',
+    408: 'conexão perdida (tempo esgotado)',
+    411: 'sessão com problema de multi-aparelho',
+    428: 'conexão fechada pelo WhatsApp',
+    440: 'outra sessão abriu com a mesma conta',
+    500: 'sessão com problema (erro interno)',
+    503: 'WhatsApp indisponível',
+    515: 'reinício pedido pelo WhatsApp',
+  };
+  return nomes[codigo] || (mensagem ? String(mensagem).slice(0, 120) : 'motivo desconhecido');
+}
+
 const digitosDoJid = (jid) => String(jid).split('@')[0].split(':')[0];
 const IGNORAR_JID = (jid) =>
   !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter');
 
-export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar }) {
+export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar, aoQueda }) {
   let sock = null;
   let conectado = false;
   let encerrando = false;
+  let desconectadoDesde = Date.now(); // null enquanto conectado
+  let tentativas = 0; // reconexões seguidas sem sucesso (espera cresce de 5 s até 2 min)
+  let reconexaoAgendada = null;
+
+  function agendarReconexao() {
+    if (encerrando || reconexaoAgendada) return;
+    const espera = Math.min(5000 * 2 ** tentativas, 120000);
+    tentativas += 1;
+    log.warn(`[whatsapp] reconectando em ${Math.round(espera / 1000)} s (tentativa ${tentativas})...`);
+    reconexaoAgendada = setTimeout(async () => {
+      reconexaoAgendada = null;
+      try {
+        await iniciar();
+      } catch (e) {
+        log.error('[whatsapp] erro ao reconectar:', e.message);
+        agendarReconexao(); // nunca desiste (antes da v69 uma falha aqui deixava a Lia desconectada até reiniciar)
+      }
+    }, espera);
+  }
   const enviados = new Set(); // ids de mensagens enviadas pelo bot (para distinguir das que o Gabriel digita)
   const tratadas = new Set(); // ids já tratados (a mesma mensagem pode chegar como 'notify' e como 'append')
   const ilegiveis = new Map(); // id -> timer: mensagem que o WhatsApp entregou sem conseguir abrir (aguarda o reenvio)
@@ -204,6 +239,19 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       log.info('[whatsapp] MODO_TESTE: nada será enviado de verdade.');
       return;
     }
+    // Fecha o socket anterior (sem disparar outra reconexão) antes de abrir um novo.
+    if (sock) {
+      const antigo = sock;
+      sock = null;
+      try {
+        antigo.ev.removeAllListeners('connection.update');
+        antigo.ev.removeAllListeners('messages.upsert');
+        antigo.ev.removeAllListeners('creds.update');
+        antigo.end?.(undefined);
+      } catch {
+        /* já estava fechado */
+      }
+    }
     const { state, saveCreds } = await useMultiFileAuthState(pastaAuth);
     const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
@@ -225,19 +273,24 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       }
       if (connection === 'open') {
         conectado = true;
+        desconectadoDesde = null;
+        tentativas = 0;
         log.info('[whatsapp] conectado.');
       }
       if (connection === 'close') {
         conectado = false;
+        if (desconectadoDesde === null) desconectadoDesde = Date.now();
         if (encerrando) return;
         const codigo = lastDisconnect?.error?.output?.statusCode;
+        const motivo = motivoDaQueda(codigo, lastDisconnect?.error?.message);
+        Promise.resolve(aoQueda?.({ codigo: codigo ?? null, motivo, deslogado: codigo === DisconnectReason.loggedOut })).catch(() => {});
         if (codigo === DisconnectReason.loggedOut) {
-          log.error('[whatsapp] A sessão foi desconectada pelo celular. Apague a pasta "auth" e inicie de novo para ler um novo QR code.');
+          log.error('[whatsapp] A sessão foi desconectada pelo celular. Leia o QR de novo no Painel (Conectar o WhatsApp).');
           aoDeslogar?.();
           return;
         }
-        log.warn(`[whatsapp] conexão caiu (código ${codigo ?? 'desconhecido'}). Reconectando em 5s...`);
-        setTimeout(() => iniciar().catch((e) => log.error('[whatsapp] erro ao reconectar:', e.message)), 5000);
+        log.warn(`[whatsapp] conexão caiu (código ${codigo ?? 'desconhecido'}: ${motivo}).`);
+        agendarReconexao();
       }
     });
 
@@ -300,6 +353,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
 
   async function encerrar() {
     encerrando = true;
+    if (reconexaoAgendada) clearTimeout(reconexaoAgendada);
     try {
       sock?.end?.(undefined);
     } catch {
@@ -307,5 +361,5 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
     }
   }
 
-  return { iniciar, resolverJid, enviarTexto, enviarDocumento, conectado: () => conectado, encerrar };
+  return { iniciar, resolverJid, enviarTexto, enviarDocumento, conectado: () => conectado, desconectadoDesde: () => desconectadoDesde, encerrar };
 }

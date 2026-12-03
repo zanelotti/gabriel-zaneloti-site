@@ -67,6 +67,35 @@ const cerebro = criarCerebro({ apiKey: config.anthropicKey, modelo: config.model
 
 if (!config.modoTeste) prepararModelo(log); // baixa o modelo de transcrição de áudio na 1ª vez (em segundo plano)
 
+// v69: registro das quedas do WhatsApp (as 20 últimas, em bot_estado.whatsapp_quedas) e aviso por e-mail ao Gabriel (no máximo 1 por hora).
+async function registrarQueda({ codigo, motivo }) {
+  try {
+    const atual = JSON.parse((await store.lerEstado('whatsapp_quedas')) || '[]');
+    const lista = [{ em: new Date().toISOString(), codigo, motivo }, ...(Array.isArray(atual) ? atual : [])].slice(0, 20);
+    await store.gravarEstado('whatsapp_quedas', JSON.stringify(lista));
+  } catch (e) {
+    log.warn(`[whatsapp] não consegui registrar a queda: ${e.message}`);
+  }
+}
+
+async function avisarGabrielWhatsapp(caso, minutos = 0) {
+  const ultimo = Date.parse((await store.lerEstado('whatsapp_ultimo_aviso').catch(() => null)) || '') || 0;
+  if (Date.now() - ultimo < 60 * 60 * 1000) return false;
+  await store.gravarEstado('whatsapp_ultimo_aviso', new Date().toISOString()).catch(() => {});
+  if (caso === 'deslogado') {
+    await notificar.enviar(
+      'Lia: o WhatsApp foi desconectado, precisa ler o QR',
+      '<p>A Lia foi desconectada do seu WhatsApp e não recebe nem manda mensagens.</p><p><strong>O que fazer:</strong> abra o Painel da Lia, clique em <strong>Conectar o WhatsApp</strong> e leia o QR code no celular (WhatsApp &gt; Aparelhos conectados &gt; Conectar um aparelho).</p>'
+    );
+  } else {
+    await notificar.enviar(
+      `Lia: WhatsApp fora do ar há ${minutos} minutos`,
+      `<p>A Lia está ligada, mas o WhatsApp dela está desconectado há ${minutos} minutos, mesmo depois de reiniciar sozinha.</p><p><strong>O que fazer:</strong> abra o Painel da Lia e clique em <strong>Conectar o WhatsApp</strong>. Se aparecer o QR code, leia no celular (WhatsApp &gt; Aparelhos conectados &gt; Conectar um aparelho).</p>`
+    );
+  }
+  return true;
+}
+
 let bot;
 const wa = criarWhatsApp({
   pastaAuth: 'auth',
@@ -87,7 +116,11 @@ const wa = criarWhatsApp({
       `<p>O contato <strong>${telefone || jid}</strong> mandou uma mensagem, mas o WhatsApp entregou ela embaralhada (${String(motivo).replace(/[&<>]/g, '')}) e não reenviou. A Lia não sabe o que a pessoa escreveu e não respondeu. Veja no seu WhatsApp e responda você, ou devolva a conversa para a Lia.</p>`
     );
   },
-  aoDeslogar: () => process.exit(10),
+  aoQueda: (q) => registrarQueda(q),
+  aoDeslogar: async () => {
+    await avisarGabrielWhatsapp('deslogado').catch(() => {});
+    process.exit(10);
+  },
 });
 
 bot = criarBot({ store, wa, cerebro, site, notificar, config, log, parado });
@@ -99,6 +132,34 @@ async function principal() {
   if (config.listaTeste.length) log.warn(`LISTA_TESTE ativa: o bot só fala com ${config.listaTeste.join(', ')}.`);
   if (config.modoTeste) log.warn('MODO_TESTE ativo: nenhuma mensagem será enviada de verdade.');
   await wa.iniciar();
+  // v69: vigia da conexão. Desconectado há mais de 3 min (sem ser "deslogado"): a Lia sai e o systemd religa (não pede QR).
+  // Fora do ar há mais de 10 min (contando os religamentos): e-mail para o Gabriel.
+  const foraDesde = Date.parse((await store.lerEstado('whatsapp_fora_desde').catch(() => null)) || '') || 0;
+  let foraDesdeGravado = foraDesde;
+  setInterval(async () => {
+    try {
+      if (wa.conectado()) {
+        if (foraDesdeGravado) {
+          foraDesdeGravado = 0;
+          await store.gravarEstado('whatsapp_fora_desde', '');
+        }
+        return;
+      }
+      const desde = wa.desconectadoDesde() || Date.now();
+      if (!foraDesdeGravado) {
+        foraDesdeGravado = desde;
+        await store.gravarEstado('whatsapp_fora_desde', new Date(desde).toISOString());
+      }
+      const minutosFora = Math.floor((Date.now() - foraDesdeGravado) / 60000);
+      if (minutosFora >= 10) await avisarGabrielWhatsapp('fora', minutosFora);
+      if (Date.now() - desde > 3 * 60 * 1000) {
+        log.error(`[whatsapp] desconectado há mais de 3 minutos: saindo para o sistema religar a Lia.`);
+        process.exit(1);
+      }
+    } catch (e) {
+      log.warn(`[whatsapp] vigia da conexão: ${e.message}`);
+    }
+  }, 30 * 1000);
   // Ao ligar: responde quem escreveu e ficou sem resposta (ex.: mensagem que chegou enquanto a Lia reiniciava).
   setTimeout(() => {
     bot.retomarPendentes({ motivo: 'enquanto a Lia estava desligada' }).catch((e) => log.warn(`[bot] ${e.message}`));
