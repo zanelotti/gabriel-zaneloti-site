@@ -80,13 +80,24 @@ const digitosDoJid = (jid) => String(jid).split('@')[0].split(':')[0];
 const IGNORAR_JID = (jid) =>
   !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter');
 
-export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar, aoQueda }) {
+export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar, aoQueda, aoFalhaAoLer }) {
   let sock = null;
   let conectado = false;
   let encerrando = false;
   let desconectadoDesde = Date.now(); // null enquanto conectado
   let tentativas = 0; // reconexões seguidas sem sucesso (espera cresce de 5 s até 2 min)
   let reconexaoAgendada = null;
+
+  /**
+   * Socket conectado para usar agora. Durante uma queda (o WhatsApp derruba a conexão de vez em quando) espera ele voltar,
+   * em vez de dar erro e perder a mensagem (v72: era assim que a mensagem que chegava bem na hora da queda sumia).
+   */
+  async function socketPronto(limiteMs = 90000) {
+    const ate = Date.now() + limiteMs;
+    while (!(sock && conectado) && Date.now() < ate && !encerrando) await dormir(1000);
+    if (!sock) throw new Error('WhatsApp desconectado (não voltou a tempo)');
+    return sock;
+  }
 
   function agendarReconexao() {
     if (encerrando || reconexaoAgendada) return;
@@ -138,7 +149,8 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
     const lid = candidatos.find((c) => isLidUser(c));
     if (lid) {
       try {
-        const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(lid);
+        const s = sock || (await socketPronto());
+        const pn = await s.signalRepository?.lidMapping?.getPNForLID?.(lid);
         if (pn) return digitosDoJid(pn);
       } catch (e) {
         log.warn('[whatsapp] não consegui converter LID em telefone:', e.message);
@@ -233,6 +245,26 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
     await aoReceber({ telefone, jid, texto: textoFinal, tipo, waId: key.id, nome: m.pushName || null, anexo, audio });
   }
 
+  /** Trata a mensagem; se der erro (ex.: queda bem na hora), espera a conexão voltar e tenta mais uma vez. Se ainda falhar, avisa o Gabriel. */
+  async function tratarComNovaTentativa(m) {
+    try {
+      await tratar(m);
+    } catch (e1) {
+      log.warn(`[whatsapp] erro ao ler mensagem de ${m.key?.remoteJidAlt || m.key?.remoteJid} (${e1.message}): tentando de novo quando a conexão voltar.`);
+      await dormir(5000);
+      try {
+        await socketPronto();
+        await tratar(m);
+      } catch (e2) {
+        const c = m.message?.ephemeralMessage?.message || m.message || {};
+        const texto = c.conversation || c.extendedTextMessage?.text || '';
+        const contato = digitosDoJid(m.key?.remoteJidAlt || m.key?.remoteJid || '');
+        log.error(`[whatsapp] não consegui ler a mensagem de ${contato}: ${e2.message}. Avisando o Gabriel.`);
+        if (!m.key?.fromMe) await Promise.resolve(aoFalhaAoLer?.({ contato, jid: m.key?.remoteJid, texto, erro: e2.message })).catch(() => {});
+      }
+    }
+  }
+
   async function iniciar() {
     if (modoTeste) {
       conectado = true;
@@ -283,13 +315,15 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
         if (encerrando) return;
         const codigo = lastDisconnect?.error?.output?.statusCode;
         const motivo = motivoDaQueda(codigo, lastDisconnect?.error?.message);
-        Promise.resolve(aoQueda?.({ codigo: codigo ?? null, motivo, deslogado: codigo === DisconnectReason.loggedOut })).catch(() => {});
+        const no = lastDisconnect?.error?.data;
+        const detalhe = `${String(lastDisconnect?.error?.message || '')}${no?.tag ? ` [${no.tag}${no.attrs ? ' ' + JSON.stringify(no.attrs) : ''}]` : ''}`.slice(0, 200);
+        Promise.resolve(aoQueda?.({ codigo: codigo ?? null, motivo, detalhe, deslogado: codigo === DisconnectReason.loggedOut })).catch(() => {});
         if (codigo === DisconnectReason.loggedOut) {
           log.error('[whatsapp] A sessão foi desconectada pelo celular. Leia o QR de novo no Painel (Conectar o WhatsApp).');
           aoDeslogar?.();
           return;
         }
-        log.warn(`[whatsapp] conexão caiu (código ${codigo ?? 'desconhecido'}: ${motivo}).`);
+        log.warn(`[whatsapp] conexão caiu (código ${codigo ?? 'desconhecido'}: ${motivo}; ${detalhe}).`);
         agendarReconexao();
       }
     });
@@ -300,7 +334,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
           if (!deveTratarUpsert(type, m)) continue;
           if (m.message && !marcarTratada(m.key?.id)) continue;
           if (type === 'append') log.info(`[whatsapp] mensagem que chegou com o bot desconectado (${m.key?.remoteJidAlt || m.key?.remoteJid}): tratando agora.`);
-          await tratar(m);
+          await tratarComNovaTentativa(m);
         } catch (e) {
           log.error('[whatsapp] erro ao tratar mensagem:', e.message);
         }
@@ -311,7 +345,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
   /** Confere se o número tem WhatsApp e devolve o identificador (jid), ou null. */
   async function resolverJid(telefone55) {
     if (modoTeste) return `${telefone55}@s.whatsapp.net`;
-    const [r] = (await sock.onWhatsApp(telefone55)) || [];
+    const [r] = (await (await socketPronto()).onWhatsApp(telefone55)) || [];
     return r?.exists ? r.jid : null;
   }
 
@@ -321,11 +355,13 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       log.info(`[TESTE] → ${jid}: ${texto}`);
       return `teste-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
     }
-    await sock.presenceSubscribe(jid);
-    await sock.sendPresenceUpdate('composing', jid);
+    let s = await socketPronto();
+    await s.presenceSubscribe(jid).catch(() => {});
+    await s.sendPresenceUpdate('composing', jid).catch(() => {});
     await dormir(Math.min(7000, 1200 + texto.length * 25) + aleatorio(0, 800));
-    await sock.sendPresenceUpdate('paused', jid);
-    const r = await sock.sendMessage(jid, { text: texto });
+    s = await socketPronto(); // a conexão pode ter caído durante a "digitação"
+    await s.sendPresenceUpdate('paused', jid).catch(() => {});
+    const r = await s.sendMessage(jid, { text: texto });
     const id = r?.key?.id;
     if (id) {
       enviados.add(id);
@@ -340,9 +376,9 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       log.info(`[TESTE] → ${jid}: [arquivo ${nomeArquivo}, ${buffer.length} bytes]${legenda ? ` ${legenda}` : ''}`);
       return `teste-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
     }
-    await sock.presenceSubscribe(jid);
+    await (await socketPronto()).presenceSubscribe(jid).catch(() => {});
     await dormir(1500 + aleatorio(0, 1000));
-    const r = await sock.sendMessage(jid, { document: buffer, mimetype, fileName: nomeArquivo, ...(legenda ? { caption: legenda } : {}) });
+    const r = await (await socketPronto()).sendMessage(jid, { document: buffer, mimetype, fileName: nomeArquivo, ...(legenda ? { caption: legenda } : {}) });
     const id = r?.key?.id;
     if (id) {
       enviados.add(id);

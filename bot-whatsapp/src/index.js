@@ -68,10 +68,10 @@ const cerebro = criarCerebro({ apiKey: config.anthropicKey, modelo: config.model
 if (!config.modoTeste) prepararModelo(log); // baixa o modelo de transcrição de áudio na 1ª vez (em segundo plano)
 
 // v69: registro das quedas do WhatsApp (as 20 últimas, em bot_estado.whatsapp_quedas) e aviso por e-mail ao Gabriel (no máximo 1 por hora).
-async function registrarQueda({ codigo, motivo }) {
+async function registrarQueda({ codigo, motivo, detalhe = '' }) {
   try {
     const atual = JSON.parse((await store.lerEstado('whatsapp_quedas')) || '[]');
-    const lista = [{ em: new Date().toISOString(), codigo, motivo }, ...(Array.isArray(atual) ? atual : [])].slice(0, 20);
+    const lista = [{ em: new Date().toISOString(), codigo, motivo, detalhe }, ...(Array.isArray(atual) ? atual : [])].slice(0, 20);
     await store.gravarEstado('whatsapp_quedas', JSON.stringify(lista));
   } catch (e) {
     log.warn(`[whatsapp] não consegui registrar a queda: ${e.message}`);
@@ -117,6 +117,13 @@ const wa = criarWhatsApp({
     );
   },
   aoQueda: (q) => registrarQueda(q),
+  aoFalhaAoLer: async ({ contato, texto, erro }) => {
+    const esc = (t) => String(t || '').slice(0, 400).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    await notificar.enviar(
+      `Lia: não consegui ler uma mensagem de ${contato}`,
+      `<p>Chegou uma mensagem do número <strong>${esc(contato)}</strong> bem na hora em que a conexão com o WhatsApp caiu, e a Lia não conseguiu ler nem responder.</p>${texto ? `<p>Mensagem: <em>${esc(texto)}</em></p>` : ''}<p><strong>O que fazer:</strong> responda essa pessoa pelo seu WhatsApp. Detalhe técnico: ${esc(erro)}</p>`
+    );
+  },
   aoDeslogar: async () => {
     await avisarGabrielWhatsapp('deslogado').catch(() => {});
     process.exit(10);
