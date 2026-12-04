@@ -80,7 +80,7 @@ const digitosDoJid = (jid) => String(jid).split('@')[0].split(':')[0];
 const IGNORAR_JID = (jid) =>
   !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter');
 
-export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar, aoQueda, aoFalhaAoLer }) {
+export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar, aoQueda, aoFalhaAoLer, aoEntregue }) {
   let sock = null;
   let conectado = false;
   let encerrando = false;
@@ -278,6 +278,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       try {
         antigo.ev.removeAllListeners('connection.update');
         antigo.ev.removeAllListeners('messages.upsert');
+        antigo.ev.removeAllListeners('messages.update');
         antigo.ev.removeAllListeners('creds.update');
         antigo.end?.(undefined);
       } catch {
@@ -325,6 +326,17 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
         }
         log.warn(`[whatsapp] conexão caiu (código ${codigo ?? 'desconhecido'}: ${motivo}; ${detalhe}).`);
         agendarReconexao();
+      }
+    });
+
+    // v75: dois tiques (entregue) ou lida numa mensagem nossa. Serve para descobrir quem bloqueou (ver bloqueio.js).
+    sock.ev.on('messages.update', (atualizacoes) => {
+      for (const { key, update } of atualizacoes || []) {
+        try {
+          if (key?.fromMe && key.id && Number(update?.status) >= 3) aoEntregue?.(key.id);
+        } catch {
+          /* ignora */
+        }
       }
     });
 

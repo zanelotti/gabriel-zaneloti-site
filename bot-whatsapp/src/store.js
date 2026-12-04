@@ -191,6 +191,15 @@ export function criarStore({ url, key }) {
       return (linhas || []).reverse();
     },
 
+    /** Histórico com o id do WhatsApp de cada mensagem (para saber se chegou: v75, bloqueio). */
+    async mensagensComId(conversaId, limite = 30) {
+      const linhas = checar(
+        await db.from('bot_mensagens').select('id,direcao,criado_em,wa_id').eq('conversa_id', conversaId).order('criado_em', { ascending: false }).limit(limite),
+        'histórico com id'
+      );
+      return (linhas || []).reverse();
+    },
+
     async contarMensagensBot(desdeIso) {
       const { count, error } = await db
         .from('bot_mensagens')

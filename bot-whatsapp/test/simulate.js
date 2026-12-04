@@ -31,6 +31,8 @@ import { calcularHonorario, criarChamador, leadValorAlto, limparNomeInformado, m
 
 import { analisarClientes, clienteEngajou, erroLegivel, horaDoResumo, lerResposta, montarEmail, montarTexto, separar } from '../src/clientes-para-agir.js';
 
+import { pareceBloqueado, verificarBloqueios } from '../src/bloqueio.js';
+
 let passou = 0;
 const teste = async (nome, fn) => {
   try {
@@ -3826,6 +3828,40 @@ await teste('v69: quedas do WhatsApp ganham um motivo em português', () => {
   assert.match(motivoDaQueda(401), /QR/);
   assert.equal(motivoDaQueda(999, 'Stream Errored'), 'Stream Errored');
   assert.equal(motivoDaQueda(undefined), 'motivo desconhecido');
+});
+
+await teste('v75: cliente que bloqueou (2 dias com um tique só) vai para Perdido', async () => {
+  const H = 3600 * 1000;
+  const agora = Date.parse('2026-12-10T12:00:00Z');
+  const em = (h) => new Date(agora - h * H).toISOString();
+  const base = [
+    { direcao: 'bot', wa_id: 'A', criado_em: em(100) },
+    { direcao: 'lead', wa_id: 'L', criado_em: em(99) },
+    { direcao: 'bot', wa_id: 'B', criado_em: em(50) },
+    { direcao: 'bot', wa_id: 'C', criado_em: em(20) },
+  ];
+  const desde = agora - 200 * H;
+  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(['A']), monitorDesde: desde, agora }), true, '2 mensagens, 50h, nenhuma chegou');
+  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(['A', 'C']), monitorDesde: desde, agora }), false, 'uma chegou: não bloqueou');
+  assert.equal(pareceBloqueado({ mensagens: base.slice(0, 3), entregues: new Set(), monitorDesde: desde, agora }), false, 'só 1 mensagem: espera');
+  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(), monitorDesde: desde, agora: agora - 10 * H }), false, 'menos de 48h: espera');
+  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(), monitorDesde: agora - 30 * H, agora }), false, 'mensagem de antes da vigia: não dá para saber');
+  assert.equal(pareceBloqueado({ mensagens: [...base, { direcao: 'lead', wa_id: 'M', criado_em: em(1) }], entregues: new Set(), monitorDesde: desde, agora }), false, 'cliente respondeu depois');
+
+  const mudancas = [];
+  const store = {
+    conversasAtivas: async () => [{ id: 1, lead_id: 10, telefone: '5511' }, { id: 2, lead_id: 20, telefone: '5522' }],
+    leadPorId: async (id) => ({ id, nome: id === 10 ? 'Bloqueou' : 'Fechou', status: id === 10 ? 'proposta_enviada' : 'fechado' }),
+    mensagensComId: async () => base,
+    atualizarLead: async (id, p) => mudancas.push(['lead', id, p.status, p.recusa]),
+    setEstado: async (id, e) => mudancas.push(['conversa', id, e]),
+  };
+  const entregas = { ultimaEntrega: () => agora - H, ids: () => new Set(['A']), monitorDesde: () => desde };
+  const r = await verificarBloqueios({ store, entregas, log: { info() {}, warn() {} }, agora });
+  assert.deepEqual(r, ['Bloqueou']);
+  assert.deepEqual(mudancas, [['lead', 10, 'perdido', true], ['conversa', 1, 'encerrada']], 'Fechado nunca sai');
+  const nada = await verificarBloqueios({ store, entregas: { ...entregas, ultimaEntrega: () => agora - 30 * H }, log: { info() {}, warn() {} }, agora });
+  assert.deepEqual(nada, [], 'sem nenhuma entrega em 24h: a contagem pode estar falhando, não mexe');
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

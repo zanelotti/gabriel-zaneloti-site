@@ -2,6 +2,7 @@
  * Ponto de entrada do bot: `npm start` (ou iniciar.bat no Windows).
  */
 import { criarBot } from './bot.js';
+import { criarEntregas, verificarBloqueios } from './bloqueio.js';
 import { criarCerebro } from './brain.js';
 import { arquivosParaSemear, carregarConhecimento } from './conhecimento.js';
 import { criarControleDePausa, criarPainel } from './painel.js';
@@ -97,6 +98,7 @@ async function avisarGabrielWhatsapp(caso, minutos = 0) {
 }
 
 let bot;
+const entregas = criarEntregas({ store, log });
 const wa = criarWhatsApp({
   pastaAuth: 'auth',
   log,
@@ -117,6 +119,7 @@ const wa = criarWhatsApp({
     );
   },
   aoQueda: (q) => registrarQueda(q),
+  aoEntregue: (waId) => entregas.marcar(waId),
   aoFalhaAoLer: async ({ contato, texto, erro }) => {
     const esc = (t) => String(t || '').slice(0, 400).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     await notificar.enviar(
@@ -138,7 +141,13 @@ async function principal() {
   log.info('Iniciando o bot de WhatsApp do Gabriel...');
   if (config.listaTeste.length) log.warn(`LISTA_TESTE ativa: o bot só fala com ${config.listaTeste.join(', ')}.`);
   if (config.modoTeste) log.warn('MODO_TESTE ativo: nenhuma mensagem será enviada de verdade.');
+  await entregas.carregar();
   await wa.iniciar();
+  // v75: guarda os tiques a cada minuto e, de hora em hora, procura quem bloqueou a Lia (2 dias com um tique só): card vai para Perdido.
+  setInterval(() => entregas.salvar(), 60 * 1000);
+  setInterval(() => {
+    if (!controle.parado()) verificarBloqueios({ store, entregas, log }).catch((e) => log.warn(`[bloqueio] ${e.message}`));
+  }, 60 * 60 * 1000);
   // v69: vigia da conexão. Desconectado há mais de 3 min (sem ser "deslogado"): a Lia sai e o systemd religa (não pede QR).
   // Fora do ar há mais de 10 min (contando os religamentos): e-mail para o Gabriel.
   const foraDesde = Date.parse((await store.lerEstado('whatsapp_fora_desde').catch(() => null)) || '') || 0;
