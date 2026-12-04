@@ -29,7 +29,7 @@ import { camposDoLead, lerTabelasDoSite, montarEmailSimulacao, montarMensagemSim
 import { semSimulacao } from '../src/origem.js';
 import { calcularHonorario, criarChamador, leadValorAlto, limparNomeInformado, mensagemDadosContrato, nomeParecePessoa, PERGUNTA_FECHAMENTO, normalizarTelefoneBR, obraEmAndamento, primeiroNomePessoa } from '../src/util.js';
 
-import { analisarClientes, erroLegivel, horaDoResumo, lerResposta, montarEmail, montarTexto, separar } from '../src/clientes-para-agir.js';
+import { analisarClientes, clienteEngajou, erroLegivel, horaDoResumo, lerResposta, montarEmail, montarTexto, separar } from '../src/clientes-para-agir.js';
 
 let passou = 0;
 const teste = async (nome, fn) => {
@@ -3467,7 +3467,7 @@ await teste('clientes para agir: lê só conversas abertas, recentes e com respo
     mensagens: [
       { id: 1, conversa_id: 'ca', direcao: 'bot', texto: 'Posso te mandar o contrato?', criado_em: h(2) },
       { id: 2, conversa_id: 'ca', direcao: 'lead', texto: 'Pode mandar, quero fechar', criado_em: h(1) },
-      { id: 3, conversa_id: 'cb', direcao: 'lead', texto: 'Oi', criado_em: h(3) },
+      { id: 3, conversa_id: 'cb', direcao: 'lead', texto: 'Minha obra começou em 2023, entra na redução?', criado_em: h(3) },
       { id: 4, conversa_id: 'cc', direcao: 'lead', texto: 'Fechado', criado_em: h(1) },
       { id: 5, conversa_id: 'cd', direcao: 'bot', texto: 'Oi!', criado_em: h(1) },
       { id: 6, conversa_id: 'ce', direcao: 'lead', texto: 'Oi', criado_em: h(60) },
@@ -3496,16 +3496,28 @@ await teste('clientes para agir: lê só conversas abertas, recentes e com respo
   assert.deepEqual(voce.map((x) => x.nome), ['Ana']);
   assert.deepEqual(lia.map((x) => x.nome), ['Bruno']);
   const txt = montarTexto(r);
-  assert.match(txt, /PRECISAM DE VOCÊ \(1\)/);
+  assert.match(txt, /VALE VOCÊ LIGAR OU CHAMAR \(1\)/);
   assert.match(txt, /Ana - \(11\) 91234-5678 - chance ALTA - fazer HOJE/);
   assert.match(txt, /O que fazer: Mande o contrato/);
   const email = montarEmail(r, agora);
-  assert.match(email.assunto, /1 cliente\(s\) precisam de você/);
+  assert.match(email.assunto, /1 cliente\(s\) para você ligar/);
+  assert.doesNotMatch(email.html, /Bruno/, 'quem a Lia está cuidando não aparece no e-mail');
   assert.match(email.html, /wa\.me\/5511912345678/);
   // segunda vez no mesmo dia, sem mensagem nova: usa o que já leu (não gasta de novo)
   const antes = lidas.length;
   await analisarClientes({ db, anthropic, modelo: 'x', agora, cacheArquivo, log: { warn() {} } });
   assert.equal(lidas.length, antes);
+});
+
+await teste('v71: só entra no e-mail quem respondeu de verdade (não "oi", "ok" nem a mensagem pronta do site)', () => {
+  const m = (...t) => t.map((texto) => ({ direcao: 'lead', texto }));
+  assert.equal(clienteEngajou(m('Oi', 'ok', 'Pode mandar')), false);
+  assert.equal(clienteEngajou(m('Olá, Gabriel! Acabei de enviar os dados da minha obra pelo site e gostaria de conversar sobre a redução do INSS.')), false);
+  assert.equal(clienteEngajou(m('[o lead enviou áudio]')), false);
+  assert.equal(clienteEngajou(m('Oi', 'Quanto fica o serviço?')), true);
+  assert.equal(clienteEngajou(m('Segue a planta [com PDF]')), true);
+  assert.equal(clienteEngajou([{ direcao: 'bot', texto: 'Oi, tudo bem?' }]), false);
+  assert.equal(lerResposta('{"chance":"baixa","precisa_de_voce":true}').precisa_de_voce, false, 'chance baixa não vai para o e-mail');
 });
 
 await teste('clientes para agir: resposta da Claude e horário do e-mail', async () => {

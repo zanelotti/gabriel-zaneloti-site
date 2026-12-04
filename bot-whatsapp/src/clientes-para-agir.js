@@ -47,12 +47,9 @@ Leia a conversa de WhatsApp com um cliente e diga ao Gabriel, de forma bem diret
    - media: está engajado e tirando dúvidas, recebeu a simulação ou o preço e não recusou.
    - baixa: respostas frias, sumiu depois da simulação ou do preço, achou caro mas não encerrou.
    - nenhuma: recusou, já resolveu, vai fazer sozinho, pediu para parar ou nunca respondeu.
-2) se o GABRIEL precisa fazer algo (precisa_de_voce = true) ou se a Lia dá conta sozinha (false). Precisa do Gabriel quando:
-   - o cliente fez uma pergunta ou mandou algo e ninguém respondeu (principalmente se a Lia está calada nesta conversa);
-   - o cliente quer fechar, pediu contrato, mandou dados ou documentos, ou quer falar com o Gabriel;
-   - existe objeção que só o Gabriel resolve (desconto, caso técnico diferente, desconfiança);
-   - a conversa está parada com chance alta ou média e vale uma mensagem pessoal do Gabriel ou uma ligação.
-   Não precisa do Gabriel quando a Lia está conduzindo bem, quando a última mensagem foi da Lia há pouco tempo (ela ainda manda os lembretes de 1, 3 e 7 dias), ou quando a chance é nenhuma.
+2) VALE O GABRIEL ENTRAR EM CONTATO? (precisa_de_voce = true ou false). O Gabriel só quer saber dos clientes que ele tem chance REAL de fechar se ligar ou mandar mensagem pessoal. Uma cobrança pessoal dele tem 43% de resposta, contra 9% dos lembretes automáticos da Lia, então vale o tempo dele só em quem já mostrou interesse de verdade.
+   true SÓ quando a chance é alta ou média E o cliente ENGAJOU na conversa: respondeu às perguntas sobre a obra, aceitou ou comentou a simulação, perguntou do investimento, do pagamento, de documentos ou de prazo, levantou uma objeção concreta (caro, desconfiança, quer pensar com a família) que uma ligação resolve, mandou dados ou documentos, pediu contrato, quer falar com o Gabriel, ou fez uma pergunta que ficou sem resposta.
+   false quando o cliente nunca engajou: só disse "oi", "ok", "pode mandar" ou mandou a mensagem pronta do site e depois sumiu, ou ficou só em silêncio depois dos lembretes da Lia. Também false quando a Lia está conduzindo bem uma conversa ativa (a última mensagem é da Lia há menos de 1 dia), ou quando a chance é baixa ou nenhuma. Na dúvida, false: o e-mail tem que ser curto e só com quem vale a ligação.
 3) URGÊNCIA: hoje (cliente esperando resposta, ou quente e pode esfriar), esta_semana, ou nao.
 4) O QUE FAZER: uma frase prática, começando com verbo, dizendo exatamente o que o Gabriel deve fazer ou mandar (ex.: "Mande o contrato e a lista de documentos", "Ligue e explique o parcelamento em 60x", "Responda a dúvida sobre o habite-se").
 Regras do negócio: honorário de pessoa física é 12% da economia (mínimo R$ 800); empresa R$ 1.000 + 12% da economia; pagamento à vista, 50% no início e 50% no fim, ou cartão em até 6x sem juros. Parcelamento do INSS em até 60x só para meses já em atraso.
@@ -86,7 +83,7 @@ export function lerResposta(bruto) {
   if (!CHANCES.includes(json.chance)) throw new Error(`chance inválida: ${json.chance}`);
   return {
     chance: json.chance,
-    precisa_de_voce: json.precisa_de_voce === true && json.chance !== 'nenhuma',
+    precisa_de_voce: json.precisa_de_voce === true && (json.chance === 'alta' || json.chance === 'media'),
     urgencia: json.urgencia in ORDEM_URGENCIA ? json.urgencia : 'nao',
     o_que_fazer: String(json.o_que_fazer || '').trim(),
     por_que: String(json.por_que || '').trim(),
@@ -177,10 +174,10 @@ export async function analisarClientes({ db, anthropic, modelo, agora = new Date
         if (!msgs.length) continue;
         const ultima = msgs[msgs.length - 1];
         if (agora - new Date(ultima.criado_em) > DIAS_MAXIMOS * DIA) continue;
-        if (!msgs.some((m) => m.direcao === 'lead')) continue; // cliente nunca respondeu: nada a analisar
+        if (!clienteEngajou(msgs)) continue; // cliente nunca respondeu de verdade (só "oi", "ok" ou a mensagem pronta do site): não vai para o e-mail
         conversa._ultima = ultima;
         analisadas++;
-        const chave = `${ultima.id}|${conversa.estado}|${lead.status}|${dia}`;
+        const chave = `v71|${ultima.id}|${conversa.estado}|${lead.status}|${dia}`;
         let r = cache[conversa.id]?.chave === chave ? cache[conversa.id].r : null;
         if (!r) r = await classificar({ anthropic, modelo, lead, conversa, msgs, agora });
         novoCache[conversa.id] = { chave, r };
@@ -205,6 +202,22 @@ export async function analisarClientes({ db, anthropic, modelo, agora = new Date
     /* sem cache: tudo bem */
   }
   return { itens: ordenar(itens), analisadas, erros };
+}
+
+const SO_CUMPRIMENTO = /^(oi+|ol[aá]|bom dia|boa tarde|boa noite|ok+|okay|blz|beleza|sim|pode|pode sim|pode mandar|manda|obrigad[oa]|valeu|👍|tudo bem\??|td bem\??|tudo sim|e a[ií])[\s!.,?]*$/i;
+
+/**
+ * O cliente respondeu de verdade em algum momento? (v71, pedido do Gabriel 04/12: o e-mail não serve para quem nunca respondeu.)
+ * Não contam: a mensagem pronta do site, mídia sem texto e respostas curtinhas como "oi", "ok", "pode mandar".
+ */
+export function clienteEngajou(msgs) {
+  const doCliente = msgs.filter((m) => m.direcao === 'lead').map((m) => String(m.texto || '').trim());
+  const reais = doCliente.filter(
+    (t) => t && !/^\[o lead enviou/i.test(t) && !/^Olá, Gabriel!/i.test(t) && !/^Ol[aá], Gabriel! (Vim pelo|Acabei de|Baixei)/i.test(t) && !SO_CUMPRIMENTO.test(t)
+  );
+  if (reais.length >= 1) return true;
+  // Mandou documento ou foto (sinal forte de interesse) também conta.
+  return doCliente.some((t) => /\[com (PDF|imagem)\]|\[o lead enviou (documento|imagem|PDF)/i.test(t));
 }
 
 export function ordenar(itens) {
@@ -241,19 +254,15 @@ export function montarTexto({ itens, analisadas, erros = 0 }) {
   const l = [];
   l.push(`Li ${analisadas} conversa(s) dos últimos ${DIAS_MAXIMOS} dias.`);
   l.push('');
-  l.push(`PRECISAM DE VOCÊ (${voce.length}):`);
-  if (!voce.length) l.push('  Nenhum cliente esperando por você agora.');
+  l.push(`VALE VOCÊ LIGAR OU CHAMAR (${voce.length}):`);
+  if (!voce.length) l.push('  Nenhum cliente com chance real de fechar precisando de você agora.');
   voce.forEach((x, n) => {
     l.push(`${n + 1}. ${x.nome} - ${formatarTelefone(x.telefone)} - ${CHANCE_TXT[x.chance]}${URG_TXT[x.urgencia] ? ` - fazer ${URG_TXT[x.urgencia]}` : ''}`);
     l.push(`   O que fazer: ${x.o_que_fazer}`);
     l.push(`   Por quê: ${x.por_que} (${parado(x)}${x.ultimaDoCliente ? ', a última mensagem é do cliente' : ''})`);
   });
   l.push('');
-  l.push(`BOA CHANCE, A LIA ESTÁ CUIDANDO (${lia.length}):`);
-  if (!lia.length) l.push('  Nenhum.');
-  for (const x of lia) l.push(`- ${x.nome} - ${formatarTelefone(x.telefone)} - ${CHANCE_TXT[x.chance]}: ${x.por_que}`);
-  l.push('');
-  l.push(`POUCA OU NENHUMA CHANCE: ${resto.length} conversa(s), não precisa fazer nada.`);
+  l.push(`A Lia segue cuidando de ${lia.length + resto.length} outra(s) conversa(s): não precisa fazer nada.`);
   if (erros) l.push(`(${erros} conversa(s) não consegui ler desta vez.)`);
   return l.join('\n');
 }
@@ -280,18 +289,14 @@ export function montarEmail({ itens, analisadas, erros = 0 }, agora = new Date()
       </div>`
     )
     .join('');
-  const listaLia = lia.map((x) => `<li style="margin:0 0 4px;"><strong>${esc(x.nome)}</strong> (${esc(CHANCE_TXT[x.chance])}): ${esc(x.por_que)}</li>`).join('');
   const html = `
     <div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#111827;">
-      <h2 style="margin:0 0 4px;font-size:18px;">Clientes para agir hoje (${esc(data)})</h2>
-      <p style="margin:0 0 16px;font-size:13px;color:#6b7280;">A Lia leu ${analisadas} conversa(s) dos últimos ${DIAS_MAXIMOS} dias.</p>
-      <h3 style="margin:0 0 8px;font-size:16px;">Precisam de você (${voce.length})</h3>
-      ${cartoes || '<p style="font-size:14px;">Nenhum cliente esperando por você agora.</p>'}
-      <h3 style="margin:18px 0 8px;font-size:16px;">Boa chance, a Lia está cuidando (${lia.length})</h3>
-      ${listaLia ? `<ul style="padding-left:18px;font-size:13px;margin:0;">${listaLia}</ul>` : '<p style="font-size:14px;">Nenhum.</p>'}
-      <p style="margin:18px 0 0;font-size:13px;color:#6b7280;">Pouca ou nenhuma chance: ${resto.length} conversa(s), não precisa fazer nada.${erros ? ` (${erros} não consegui ler desta vez.)` : ''}</p>
+      <h2 style="margin:0 0 4px;font-size:18px;">Vale você ligar hoje (${esc(data)})</h2>
+      <p style="margin:0 0 16px;font-size:13px;color:#6b7280;">Só clientes que já conversaram de verdade e têm chance de fechar com um contato seu.</p>
+      ${cartoes || '<p style="font-size:14px;">Hoje nenhum cliente com chance real precisa de você. A Lia segue com os outros.</p>'}
+      <p style="margin:18px 0 0;font-size:13px;color:#6b7280;">A Lia segue cuidando de ${lia.length + resto.length} outra(s) conversa(s) sozinha.${erros ? ` (${erros} não consegui ler desta vez.)` : ''}</p>
     </div>`;
-  const assunto = voce.length ? `Lia: ${voce.length} cliente(s) precisam de você hoje` : 'Lia: nenhum cliente esperando por você hoje';
+  const assunto = voce.length ? `Lia: ${voce.length} cliente(s) para você ligar hoje` : 'Lia: hoje nenhum cliente precisa de ligação sua';
   return { assunto, html };
 }
 
