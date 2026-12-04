@@ -47,9 +47,9 @@ Leia a conversa de WhatsApp com um cliente e diga ao Gabriel, de forma bem diret
    - media: está engajado e tirando dúvidas, recebeu a simulação ou o preço e não recusou.
    - baixa: respostas frias, sumiu depois da simulação ou do preço, achou caro mas não encerrou.
    - nenhuma: recusou, já resolveu, vai fazer sozinho, pediu para parar ou nunca respondeu.
-2) VALE O GABRIEL ENTRAR EM CONTATO? (precisa_de_voce = true ou false). O Gabriel só quer saber dos clientes que ele tem chance REAL de fechar se ligar ou mandar mensagem pessoal. Uma cobrança pessoal dele tem 43% de resposta, contra 9% dos lembretes automáticos da Lia, então vale o tempo dele só em quem já mostrou interesse de verdade.
-   true SÓ quando a chance é alta ou média E o cliente ENGAJOU na conversa: respondeu às perguntas sobre a obra, aceitou ou comentou a simulação, perguntou do investimento, do pagamento, de documentos ou de prazo, levantou uma objeção concreta (caro, desconfiança, quer pensar com a família) que uma ligação resolve, mandou dados ou documentos, pediu contrato, quer falar com o Gabriel, ou fez uma pergunta que ficou sem resposta.
-   false quando o cliente nunca engajou: só disse "oi", "ok", "pode mandar" ou mandou a mensagem pronta do site e depois sumiu, ou ficou só em silêncio depois dos lembretes da Lia. Também false quando a Lia está conduzindo bem uma conversa ativa (a última mensagem é da Lia há menos de 1 dia), ou quando a chance é baixa ou nenhuma. Na dúvida, false: o e-mail tem que ser curto e só com quem vale a ligação.
+2) VALE O GABRIEL ENTRAR EM CONTATO? (precisa_de_voce = true ou false). Uma cobrança pessoal do Gabriel tem 43% de resposta, contra 9% dos lembretes automáticos da Lia, então ele quer saber de todo cliente que ainda tem alguma chance de fechar se ele ligar ou mandar mensagem pessoal.
+   true quando o cliente RESPONDEU pelo menos uma vez, mesmo que só "oi", "sim", "pode mandar" ou "ok" (pedido do Gabriel: quem respondeu ainda tem chance), e a chance é alta, média ou baixa. Inclui quem respondeu e depois sumiu, quem achou caro, quem disse que vai pensar, quem fez pergunta que ficou sem resposta.
+   false quando o cliente nunca respondeu nada (só a mensagem pronta do site, ou silêncio total), quando a chance é nenhuma (recusou, já resolveu, vai fazer sozinho, pediu para parar, número errado), ou quando a Lia está conduzindo bem uma conversa ativa (a última mensagem é da Lia há menos de 1 dia e o cliente vem respondendo).
 3) URGÊNCIA: hoje (cliente esperando resposta, ou quente e pode esfriar), esta_semana, ou nao.
 4) O QUE FAZER: uma frase prática, começando com verbo, dizendo exatamente o que o Gabriel deve fazer ou mandar (ex.: "Mande o contrato e a lista de documentos", "Ligue e explique o parcelamento em 60x", "Responda a dúvida sobre o habite-se").
 Regras do negócio: honorário de pessoa física é 12% da economia (mínimo R$ 800); empresa R$ 1.000 + 12% da economia; pagamento à vista, 50% no início e 50% no fim, ou cartão em até 6x sem juros. Parcelamento do INSS em até 60x só para meses já em atraso.
@@ -83,7 +83,7 @@ export function lerResposta(bruto) {
   if (!CHANCES.includes(json.chance)) throw new Error(`chance inválida: ${json.chance}`);
   return {
     chance: json.chance,
-    precisa_de_voce: json.precisa_de_voce === true && (json.chance === 'alta' || json.chance === 'media'),
+    precisa_de_voce: json.precisa_de_voce === true && json.chance !== 'nenhuma',
     urgencia: json.urgencia in ORDEM_URGENCIA ? json.urgencia : 'nao',
     o_que_fazer: String(json.o_que_fazer || '').trim(),
     por_que: String(json.por_que || '').trim(),
@@ -174,10 +174,10 @@ export async function analisarClientes({ db, anthropic, modelo, agora = new Date
         if (!msgs.length) continue;
         const ultima = msgs[msgs.length - 1];
         if (agora - new Date(ultima.criado_em) > DIAS_MAXIMOS * DIA) continue;
-        if (!clienteEngajou(msgs)) continue; // cliente nunca respondeu de verdade (só "oi", "ok" ou a mensagem pronta do site): não vai para o e-mail
+        if (!clienteEngajou(msgs)) continue; // cliente nunca respondeu (só a mensagem pronta do site): não vai para o e-mail
         conversa._ultima = ultima;
         analisadas++;
-        const chave = `v71|${ultima.id}|${conversa.estado}|${lead.status}|${dia}`;
+        const chave = `v73|${ultima.id}|${conversa.estado}|${lead.status}|${dia}`;
         let r = cache[conversa.id]?.chave === chave ? cache[conversa.id].r : null;
         if (!r) r = await classificar({ anthropic, modelo, lead, conversa, msgs, agora });
         novoCache[conversa.id] = { chave, r };
@@ -204,20 +204,15 @@ export async function analisarClientes({ db, anthropic, modelo, agora = new Date
   return { itens: ordenar(itens), analisadas, erros };
 }
 
-const SO_CUMPRIMENTO = /^(oi+|ol[aá]|bom dia|boa tarde|boa noite|ok+|okay|blz|beleza|sim|pode|pode sim|pode mandar|manda|obrigad[oa]|valeu|👍|tudo bem\??|td bem\??|tudo sim|e a[ií])[\s!.,?]*$/i;
-
 /**
- * O cliente respondeu de verdade em algum momento? (v71, pedido do Gabriel 04/12: o e-mail não serve para quem nunca respondeu.)
- * Não contam: a mensagem pronta do site, mídia sem texto e respostas curtinhas como "oi", "ok", "pode mandar".
+ * O cliente respondeu alguma vez? (v73, Gabriel 04/12: quem respondeu "oi", "sim" etc. ainda tem chance e vai para o e-mail.)
+ * Só não conta a mensagem pronta do site (ela sai sozinha da calculadora ou do botão).
  */
 export function clienteEngajou(msgs) {
-  const doCliente = msgs.filter((m) => m.direcao === 'lead').map((m) => String(m.texto || '').trim());
-  const reais = doCliente.filter(
-    (t) => t && !/^\[o lead enviou/i.test(t) && !/^Olá, Gabriel!/i.test(t) && !/^Ol[aá], Gabriel! (Vim pelo|Acabei de|Baixei)/i.test(t) && !SO_CUMPRIMENTO.test(t)
-  );
-  if (reais.length >= 1) return true;
-  // Mandou documento ou foto (sinal forte de interesse) também conta.
-  return doCliente.some((t) => /\[com (PDF|imagem)\]|\[o lead enviou (documento|imagem|PDF)/i.test(t));
+  return msgs
+    .filter((m) => m.direcao === 'lead')
+    .map((m) => String(m.texto || '').trim())
+    .some((t) => t && !/^Ol[aá], Gabriel!/i.test(t));
 }
 
 export function ordenar(itens) {

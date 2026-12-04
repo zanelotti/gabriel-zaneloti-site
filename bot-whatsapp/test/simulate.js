@@ -3511,13 +3511,15 @@ await teste('clientes para agir: lê só conversas abertas, recentes e com respo
 
 await teste('v71: só entra no e-mail quem respondeu de verdade (não "oi", "ok" nem a mensagem pronta do site)', () => {
   const m = (...t) => t.map((texto) => ({ direcao: 'lead', texto }));
-  assert.equal(clienteEngajou(m('Oi', 'ok', 'Pode mandar')), false);
+  assert.equal(clienteEngajou(m('Oi', 'ok', 'Pode mandar')), true, 'v73: oi/sim conta');
+  assert.equal(clienteEngajou(m('Sim')), true);
   assert.equal(clienteEngajou(m('Olá, Gabriel! Acabei de enviar os dados da minha obra pelo site e gostaria de conversar sobre a redução do INSS.')), false);
-  assert.equal(clienteEngajou(m('[o lead enviou áudio]')), false);
+  assert.equal(clienteEngajou(m('[o lead enviou áudio]')), true);
   assert.equal(clienteEngajou(m('Oi', 'Quanto fica o serviço?')), true);
   assert.equal(clienteEngajou(m('Segue a planta [com PDF]')), true);
   assert.equal(clienteEngajou([{ direcao: 'bot', texto: 'Oi, tudo bem?' }]), false);
-  assert.equal(lerResposta('{"chance":"baixa","precisa_de_voce":true}').precisa_de_voce, false, 'chance baixa não vai para o e-mail');
+  assert.equal(lerResposta('{"chance":"baixa","precisa_de_voce":true}').precisa_de_voce, true, 'v73: chance baixa com resposta vai');
+  assert.equal(lerResposta('{"chance":"nenhuma","precisa_de_voce":true}').precisa_de_voce, false, 'chance nenhuma não vai');
 });
 
 await teste('clientes para agir: resposta da Claude e horário do e-mail', async () => {
