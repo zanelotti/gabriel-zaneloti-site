@@ -733,6 +733,11 @@ class Painel : Form
         r = await NoServidor("cd " + dir + " && node scripts/organizar-quadro.js --aplicar 2>&1\n");
         if (SemAcesso(r)) return;
         Escrever(r.Saida);
+        if (r.Ok && r.Saida.Contains("CARDS ALTERADOS"))
+        {
+            Escrever("Pronto: abri o relatório dos cards alterados numa janela grande.");
+            MostrarClientes(r.Saida.Substring(r.Saida.IndexOf("RELATÓRIO")), "Cards alterados");
+        }
     }
 
     async Task ClientesParaAgir()
@@ -743,15 +748,15 @@ class Painel : Form
         if (SemAcesso(r)) return;
         if (!r.Ok) { Escrever(r.Saida); Escrever("Parei: deu erro na análise. Me mande um print."); return; }
         Escrever("Pronto: abri a lista numa janela grande.");
-        MostrarClientes(r.Saida);
+        MostrarClientes(r.Saida, "Clientes para agir");
     }
 
     // Janela grande, fundo branco e letra grande, para ler a lista com calma.
-    void MostrarClientes(string texto)
+    void MostrarClientes(string texto, string titulo)
     {
         var f = new Form
         {
-            Text = "Clientes para agir — " + DateTime.Now.ToString("dd/MM HH:mm"), Icon = Icon,
+            Text = titulo + " — " + DateTime.Now.ToString("dd/MM HH:mm"), Icon = Icon,
             StartPosition = FormStartPosition.CenterScreen, WindowState = FormWindowState.Maximized,
             MinimumSize = new Size(700, 500), BackColor = Color.White
         };
@@ -773,9 +778,9 @@ class Painel : Form
         {
             string l = bruta.TrimEnd();
             string t = l.TrimStart();
-            if (t.StartsWith("PRECISAM DE VOCÊ") || t.StartsWith("BOA CHANCE") || t.StartsWith("POUCA OU NENHUMA"))
+            if (t.StartsWith("PRECISAM DE VOCÊ") || t.StartsWith("BOA CHANCE") || t.StartsWith("POUCA OU NENHUMA") || t.StartsWith("VALE VOCÊ") || t.StartsWith("CARDS ALTERADOS") || t.StartsWith("NÃO MEXI") || t.StartsWith("POSSÍVEIS CONTRATOS") || t.StartsWith("RELATÓRIO DA"))
             {
-                Por(caixa, "\n" + t + "\n", new Font("Segoe UI", 17f, FontStyle.Bold), t.StartsWith("PRECISAM") ? Color.FromArgb(185, 28, 28) : verde);
+                Por(caixa, "\n" + t + "\n", new Font("Segoe UI", 17f, FontStyle.Bold), (t.StartsWith("PRECISAM") || t.StartsWith("VALE VOCÊ")) ? Color.FromArgb(185, 28, 28) : verde);
             }
             else if (t.StartsWith("O que fazer:"))
             {

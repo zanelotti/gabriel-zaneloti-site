@@ -131,22 +131,61 @@ async function analisar() {
 async function aplicar() {
   if (!existsSync(PLANO)) throw new Error('Não achei a análise. Rode primeiro sem --aplicar.');
   const plano = JSON.parse(readFileSync(PLANO, 'utf8')).filter((p) => p.para !== 'fechado');
-  let feitos = 0;
+  const feitos = [];
+  const pulados = [];
   for (const p of plano) {
-    const atual = checar(await db.from('leads').select('status,notas,motivo_perda').eq('id', p.id).maybeSingle(), 'ler lead');
-    if (!atual || INTOCAVEIS.includes(atual.status) || movidoAMao(atual) || atual.status !== p.de) continue; // mudou desde a análise: não mexe
-    const patch = {
-      status: p.para,
-      notas: `${atual.notas ? `${atual.notas}\n` : ''}[Organização do quadro ${carimbo()}] ${ROTULO[p.de] || p.de} -> ${ROTULO[p.para]}: ${p.motivo}`,
-    };
-    if (p.para === 'perdido' && p.motivo_perda && MOTIVOS_PERDA.includes(p.motivo_perda) && 'motivo_perda' in atual && !atual.motivo_perda) patch.motivo_perda = p.motivo_perda;
-    checar(await db.from('leads').update(patch).eq('id', p.id), 'atualizar lead');
-    feitos++;
+    try {
+      const atual = checar(await db.from('leads').select('status,notas,motivo_perda').eq('id', p.id).maybeSingle(), 'ler lead');
+      if (!atual || INTOCAVEIS.includes(atual.status) || movidoAMao(atual) || atual.status !== p.de) {
+        pulados.push({ ...p, porque: !atual ? 'o card não existe mais' : 'o card mudou desde a análise (você ou a Lia mexeu nele)' });
+        continue;
+      }
+      const patch = {
+        status: p.para,
+        notas: `${atual.notas ? `${atual.notas}\n` : ''}[Organização do quadro ${carimbo()}] ${ROTULO[p.de] || p.de} -> ${ROTULO[p.para]}: ${p.motivo}`,
+      };
+      if (p.para === 'perdido' && p.motivo_perda && MOTIVOS_PERDA.includes(p.motivo_perda) && 'motivo_perda' in atual && !atual.motivo_perda) patch.motivo_perda = p.motivo_perda;
+      checar(await db.from('leads').update(patch).eq('id', p.id), 'atualizar lead');
+      feitos.push(p);
+    } catch (e) {
+      pulados.push({ ...p, porque: `erro ao gravar: ${e.message}` });
+    }
   }
-  console.log(`Pronto: ${feitos} card(s) mudaram de coluna. Cada um ganhou uma nota explicando o motivo.`);
+  console.log(relatorio(feitos, pulados, JSON.parse(readFileSync(PLANO, 'utf8')).filter((p) => p.para === 'fechado')));
 }
 
-(APLICAR ? aplicar() : analisar()).catch((e) => {
+/** Relatório do que mudou (v74, pedido do Gabriel 04/12): aparece numa janela grande no Painel. */
+export function relatorio(feitos, pulados = [], fechados = []) {
+  const linhas = [`RELATÓRIO DA ORGANIZAÇÃO DO QUADRO — ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())}`, ''];
+  linhas.push(`CARDS ALTERADOS (${feitos.length})`);
+  if (!feitos.length) linhas.push('Nenhum card mudou de coluna.');
+  // Agrupa por coluna de destino, para ler mais fácil.
+  const ordem = ['contatado', 'sem_resposta', 'proposta_enviada', 'decidindo', 'agendado', 'perdido', 'novo'];
+  const ordenados = [...feitos].sort((a, b) => ordem.indexOf(a.para) - ordem.indexOf(b.para));
+  ordenados.forEach((p, i) => {
+    linhas.push(`${i + 1}. ${p.nome}${p.tel ? ` (final ${p.tel})` : ''}`);
+    linhas.push(`- ${ROTULO[p.de] || p.de} → ${ROTULO[p.para] || p.para}`);
+    if (p.motivo) linhas.push(`Por quê: ${p.motivo}`);
+  });
+  if (pulados.length) {
+    linhas.push('', `NÃO MEXI (${pulados.length})`);
+    pulados.forEach((p, i) => {
+      linhas.push(`${i + 1}. ${p.nome}${p.tel ? ` (final ${p.tel})` : ''}`);
+      linhas.push(`Por quê: ${p.porque}`);
+    });
+  }
+  if (fechados.length) {
+    linhas.push('', `POSSÍVEIS CONTRATOS FECHADOS (${fechados.length}) — confira e arraste você mesmo`);
+    fechados.forEach((p, i) => {
+      linhas.push(`${i + 1}. ${p.nome}${p.tel ? ` (final ${p.tel})` : ''}`);
+      if (p.motivo) linhas.push(`Por quê: ${p.motivo}`);
+    });
+  }
+  linhas.push('', `Pronto: ${feitos.length} card(s) mudaram de coluna. Cada um ganhou uma nota no CRM explicando o motivo.`);
+  return linhas.join('\n');
+}
+
+if (process.argv[1]?.endsWith('organizar-quadro.js')) (APLICAR ? aplicar() : analisar()).catch((e) => {
   console.error('ERRO:', e.message);
   process.exit(1);
 });
