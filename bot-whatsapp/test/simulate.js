@@ -3864,4 +3864,15 @@ await teste('v75: cliente que bloqueou (2 dias com um tique só) vai para Perdid
   assert.deepEqual(nada, [], 'sem nenhuma entrega em 24h: a contagem pode estar falhando, não mexe');
 });
 
+await teste('v76: a Lia nunca conecta com versão do WhatsApp mais velha que a mínima (queda 405 de 05/12)', async () => {
+  const { maiorVersao, lerVersaoDoTexto, VERSAO_MINIMA } = await import('../src/whatsapp.js');
+  const arquivoNovo = "import { dictVersion } from 'protococktail/binary'\nimport { proto } from '../../WAProto'\n\n\n\n\nconst x = 1\nconst version = [2, 3000, 1099999999]\n";
+  assert.deepEqual(lerVersaoDoTexto(arquivoNovo), [2, 3000, 1099999999], 'acha a versão em qualquer linha');
+  assert.equal(lerVersaoDoTexto('nada'), null);
+  assert.deepEqual(maiorVersao([2, 3000, 1043857760]), VERSAO_MINIMA, 'versão velha embutida no Baileys é trocada pela mínima');
+  assert.deepEqual(maiorVersao(null, [2, 3000, 1099999999], undefined), [2, 3000, 1099999999]);
+  assert.deepEqual(maiorVersao([2, 3001, 1], [2, 3000, 1099999999]), [2, 3001, 1]);
+  assert.match(motivoDaQueda(405), /versão/);
+});
+
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

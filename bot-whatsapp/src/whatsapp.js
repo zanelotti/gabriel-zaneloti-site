@@ -12,6 +12,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   isLidUser,
   isPnUser,
   useMultiFileAuthState,
@@ -65,6 +66,7 @@ export function motivoDaQueda(codigo, mensagem = '') {
   const nomes = {
     401: 'desconectado pelo celular (precisa ler o QR de novo)',
     403: 'acesso recusado pelo WhatsApp',
+    405: 'o WhatsApp recusou a versão da Lia (a Lia busca a versão nova a cada tentativa)',
     408: 'conexão perdida (tempo esgotado)',
     411: 'sessão com problema de multi-aparelho',
     428: 'conexão fechada pelo WhatsApp',
@@ -79,6 +81,40 @@ export function motivoDaQueda(codigo, mensagem = '') {
 const digitosDoJid = (jid) => String(jid).split('@')[0].split(':')[0];
 const IGNORAR_JID = (jid) =>
   !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter');
+
+/**
+ * v76 (05/12/2026): versão do WhatsApp Web que a Lia informa ao conectar.
+ * Causa da queda de 05/12 (código 405 "Connection Failure" sem parar): a função do Baileys que busca a versão nova
+ * lê a 7ª linha de um arquivo no GitHub; nesse dia o arquivo mudou de formato, a busca falhou em silêncio e a Lia
+ * voltou para a versão antiga embutida (2.3000.1043857760), que o WhatsApp passou a recusar.
+ * Agora: procura a versão no arquivo inteiro, pergunta também ao próprio WhatsApp Web e nunca usa nada mais velho que VERSAO_MINIMA.
+ */
+export const VERSAO_MINIMA = [2, 3000, 1056491763];
+
+export function maiorVersao(...versoes) {
+  const validas = versoes.filter((v) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0));
+  return validas.reduce((a, b) => (b[0] > a[0] || (b[0] === a[0] && (b[1] > a[1] || (b[1] === a[1] && b[2] > a[2]))) ? b : a), VERSAO_MINIMA);
+}
+
+/** Acha "version = [2, 3000, 123]" em qualquer linha do texto. */
+export function lerVersaoDoTexto(texto) {
+  const m = String(texto || '').match(/version\s*=\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+async function escolherVersao(log = console) {
+  const comLimite = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), 10000))]).catch(() => null);
+  const [doBaileys, doGithub, doWhatsapp] = await Promise.all([
+    comLimite(fetchLatestBaileysVersion()),
+    comLimite(
+      fetch('https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/index.ts').then((r) => (r.ok ? r.text() : '')).then(lerVersaoDoTexto)
+    ),
+    comLimite(fetchLatestWaWebVersion?.({})),
+  ]);
+  const versao = maiorVersao(doBaileys?.isLatest ? doBaileys.version : null, doGithub, doWhatsapp?.isLatest ? doWhatsapp.version : null);
+  log.info(`[whatsapp] versão do WhatsApp Web: ${versao.join('.')}`);
+  return versao;
+}
 
 export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = false, aoReceber, aoHumano, aoNaoIdentificado, aoIlegivel, aoDeslogar, aoQueda, aoFalhaAoLer, aoEntregue }) {
   let sock = null;
@@ -286,7 +322,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       }
     }
     const { state, saveCreds } = await useMultiFileAuthState(pastaAuth);
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+    const version = await escolherVersao(log);
 
     sock = makeWASocket({
       version,
