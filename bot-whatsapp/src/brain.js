@@ -7,7 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { aceitouListaDeDados, aceitouVerInvestimento, jaConvidouInvestimento, pediuInvestimentoNaConversa, tirarPerguntasRepetidas, citouNumerosDoCalculo, jaTemListaDeDados, prometeDadosSemLista, dividirMensagens, falaDeHonorario, leadPerguntouPreco, muitoLonga, passagemJustificada, precisaExplicarNumeros, repeticaoExcessiva, validarSaida } from './guards.js';
 import { citouHonorarios } from './funil.js';
 import { formatarTrechos } from './documentos.js';
-import { MARCA_PDF } from './pdf-simulacao.js';
+import { CONVITE_RESULTADO, MARCA_PDF } from './pdf-simulacao.js';
 import { formatarAprendidos } from './aprendizado.js';
 import { ehLeadExterno } from './origem.js';
 import { montarSistema } from './prompt.js';
@@ -115,11 +115,11 @@ export const FERRAMENTA_SIMULACAO = {
   },
 };
 
-/** Lead da calculadora com números: a simulação é mostrada em PDF (pedido do Gabriel, 25/11), nunca no texto. */
+/** Lead da calculadora com números: a ferramenta manda a simulação ESCRITA na conversa (v77, Gabriel 07/12: sem PDF). O nome ficou o mesmo. */
 const FERRAMENTA_PDF = {
   name: 'enviar_simulacao_pdf',
   description:
-    'Envia à pessoa, no WhatsApp, o PDF com a simulação da obra (INSS sem planejamento, com planejamento, economia e parcelamento). É ASSIM que você mostra a simulação: use direto, sem pedir para ela confirmar os dados (se já foi enviado, a ferramenta avisa). Nunca escreva os números na conversa no lugar do PDF.',
+    'Manda à pessoa, na conversa do WhatsApp, a mensagem pronta com a simulação da obra (o que a Receita cobraria, quanto ela paga com o planejamento, a economia em reais e a porcentagem). É ASSIM que você mostra a simulação: use direto, sem pedir para ela confirmar os dados (se já foi mostrada, a ferramenta avisa). Não escreva os números você mesma antes dela. Não existe PDF.',
   input_schema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
@@ -288,11 +288,15 @@ export function criarCerebro({ apiKey, modelo, config, client, conhecimento = { 
     // A apresentação do honorário cita a economia ("12% sobre a economia estimada de..."): isso pode.
     const numerosAntesDoPdf = (t) => comPdf && !pdfEnviado && citouNumerosDoCalculo(t, lead) && !falaDeHonorario(t);
     const MOTIVO_NUMEROS_SEM_PDF =
-      'escreveu os números da simulação na conversa. Os números vão SÓ no PDF: use a ferramenta enviar_simulacao_pdf e depois escreva uma mensagem curta, sem valores em reais, dizendo que mandou a simulação em PDF e com UMA pergunta objetiva sobre a obra';
+      'escreveu você mesma os números da simulação. Use a ferramenta enviar_simulacao_pdf (ela manda a mensagem pronta com os valores) e depois escreva só o convite que ela devolver';
     const ferramentasApi = temBusca ? [...base, FERRAMENTA_DOCUMENTOS] : base;
     let consultas = 0;
     let system = montarSistema(lead, config, conhecimento.texto, trechos.texto, espera, nomeContato, aprendidos, parcelamentoCitado);
-    if (pediuInvestimento) {
+    // v77: o convite depois dos valores é "posso te mostrar como funciona e o investimento?". Aceitou: como funciona em 1 ou 2 frases + honorário.
+    const convidouComoFunciona = historico.some((m) => m.direcao !== 'lead' && String(m.texto || '').includes(CONVITE_RESULTADO));
+    if (pediuInvestimento && convidouComoFunciona) {
+      system += '\n\n# AGORA (prioridade máxima)\nA pessoa aceitou ver como funciona e o investimento (ou perguntou o preço) e ainda não recebeu o preço. Se a última mensagem dela trouxer outra pergunta, responda-a em UMA frase curta. Depois, nesta MESMA resposta: em 1 ou 2 frases curtas, como o Gabriel chega nesse valor (Fator de Ajuste da Instrução Normativa 2.021/2021, enquadramento correto da obra) e o que ele faz até a CND; em seguida o honorário (linha "COMO APRESENTAR O HONORÁRIO" ou "HONORÁRIO" dos DADOS DO LEAD), as formas de pagamento em meia frase e a pergunta de fechamento. Não repita nenhuma pergunta já feita.';
+    } else if (pediuInvestimento) {
       system += '\n\n# AGORA (prioridade máxima)\nA pessoa pediu para ver o investimento (agora ou antes nesta conversa) e ainda não recebeu o preço. Se a última mensagem dela trouxer outra pergunta, responda-a em UMA frase curta; em seguida, nesta MESMA resposta, apresente o honorário (linha "COMO APRESENTAR O HONORÁRIO" ou "HONORÁRIO" dos DADOS DO LEAD), as formas de pagamento em meia frase e termine com a pergunta de fechamento. Não explique o serviço de novo e não repita nenhuma pergunta já feita.';
     }
     // Nunca repete uma pergunta já feita na conversa (pedido do Gabriel, 27/11/2026). Se só sobrar pergunta repetida, manda o texto como veio.

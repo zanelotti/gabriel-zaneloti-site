@@ -5,7 +5,7 @@
  *  - no celular, o botão flutuante do WhatsApp some enquanto essa etapa está aberta.
  * Para VOLTAR ao jeito antigo: troque `true` por `false` abaixo (é a única mudança).
  */
-export const TESTE_ULTIMO_PASSO = true;
+export const TESTE_ULTIMO_PASSO = false; // teste encerrado em 07/12 (Marketing, aprovado pelo Gabriel): 50% enviaram o contato, contra uns 60% antes
 
 /** Nome do teste nas gravações do Clarity (filtro "teste_ultimo_passo"). */
 export const NOME_DO_TESTE = 'v62-valor-borrado';

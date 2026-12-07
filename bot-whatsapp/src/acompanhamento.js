@@ -96,8 +96,8 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
 
   switch (n) {
     case 1:
-      if (economiaApresentada && economia)
-        return `${oi} A simulação da sua obra mostrou uma economia de ${economia} no INSS. Ficou alguma dúvida que eu possa tirar para você seguir com o Gabriel?`;
+      // v77 (Gabriel, 07/12): o 1º lembrete cita a economia em reais da obra do cliente.
+      if (economiaApresentada && economia) return `${oi} A sua obra tem ${economia} de economia no INSS. Quer que eu te mostre como funciona?`;
       if (respondeuAntes) return `${oi} Ficou alguma dúvida sobre o que conversamos? Se quiser, continuo de onde paramos.`;
       return `${oi} Só passando para ver se você conseguiu ler minha mensagem sobre o INSS da sua obra. Posso te explicar como funciona a redução, sem compromisso?`;
     case 2:

@@ -60,7 +60,7 @@ export function montarAbertura(lead, nomeAssistente = 'Lia', config = {}) {
   const comNumeros = precisaExplicarNumeros(lead);
   const fecho = comNumeros
     ? config?.pdfNaAbertura === true
-      ? 'Já preparei a sua simulação e vou te mandar agora em PDF.'
+      ? 'Já preparei a sua simulação e te mostro agora.'
       : 'Já preparei a sua simulação. Posso te mandar por aqui?'
     : fechoDaAbertura(lead);
 

@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, PDFName, PDFString, StandardFonts, rgb } from 'pdf-lib';
-import { obraEmAndamento } from './util.js';
+import { formatarReaisInteiros, obraEmAndamento } from './util.js';
 
 /** Gravada no histórico da conversa quando a Lia manda o PDF. */
 export const MARCA_PDF = '[arquivo enviado: PDF da simulação]';
@@ -267,7 +267,7 @@ export async function gerarPdfSimulacao({ nome = '', dados, r, hoje = new Date()
     if (r.parcelamento?.aplicavel) {
       notas.push(
         r.parcelamento.valorParcela
-          ? `O saldo dos meses em atraso ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas} vezes (parcelas de cerca de ${reais(r.parcelamento.valorParcela)}).`
+          ? `O saldo dos meses em atraso ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas} vezes (parcelas de ${reais(r.parcelamento.valorParcela)}).`
           : `O valor a ser pago ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas || 60} vezes.`
       );
     } else if (r.emAndamento) {
@@ -326,21 +326,30 @@ export async function gerarPdfSimulacao({ nome = '', dados, r, hoje = new Date()
   return Buffer.from(await doc.save());
 }
 
+/** Convite depois dos valores (v77, Gabriel 07/12): no lugar da pergunta do CNO/CND. */
+export const CONVITE_RESULTADO = 'Ficou alguma dúvida sobre esse resultado, ou posso te mostrar como funciona e o investimento?';
+
 /**
- * Mensagens que a Lia manda logo depois do PDF (pedido do Gabriel, 27/11): mostrar a economia em porcentagem e deixar o
- * cliente empolgado, em mensagens curtas e separadas, como uma pessoa falando. Sem valores em reais (eles ficam no PDF)
- * e sem nenhuma ressalva ("estimativa", "cerca de", "o Gabriel vai confirmar"). Sem economia, devolve lista vazia.
+ * Mensagem com a simulação escrita na conversa (v77, Gabriel 07/12: o valor em reais aparece na conversa e o PDF não vai mais;
+ * no celular quase ninguém abria o arquivo). Sem nenhuma ressalva ("estimativa", "cerca de", "o Gabriel vai confirmar").
+ * Sem economia, devolve lista vazia.
  */
 export function mensagensDaEconomia({ nome = '', r } = {}) {
-  // Gabriel, 01/12: nada de "inundar" o cliente. Depois do PDF vai UMA mensagem só (economia em %, normativa e
-  // parcelamento) e a pergunta da Lia; a conversa segue no ritmo do cliente.
   const pct = Math.round(Number(r?.percentualReducao) || 0);
   if (!(Number(r?.economiaEstimada) > 0) || pct < 1) return [];
   const primeiro = nomeBonito(String(nome || '').trim().split(/\s+/)[0] || '');
-  const abre = primeiro ? `${primeiro}, olha que notícia boa:` : 'Olha que notícia boa:';
+  const abre = primeiro ? `${primeiro}, sem planejamento` : 'Sem planejamento';
   // Obra em andamento não parcela: o INSS vai sendo pago mês a mês (pedido do Gabriel, 30/11).
   const parcela = r?.parcelamento?.aplicavel
-    ? `e o valor ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas || 60} vezes`
-    : 'e o INSS vai sendo pago mês a mês, conforme a obra avança';
-  return [`${abre} com o planejamento, o INSS da sua obra cai ${pct}%${pct >= 50 ? ', mais da metade' : ''}. Tudo dentro da Instrução Normativa RFB 2.021/2021, a regra oficial da Receita para obras, ${parcela}.`];
+    ? ` E o valor ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas || 60} vezes.`
+    : ' E o INSS vai sendo pago mês a mês, conforme a obra avança.';
+  const inss = Number(r?.inssEstimado);
+  const depois = Number(r?.valorAposReducao);
+  const comValores = Number.isFinite(inss) && inss > 0 && Number.isFinite(depois) && depois >= 0;
+  const inicio = comValores
+    ? `${abre} a Receita cobraria ${formatarReaisInteiros(inss)} de INSS da sua obra. Com o planejamento, você paga ${formatarReaisInteiros(depois)}.`
+    : `${primeiro ? `${primeiro}, com` : 'Com'} o planejamento, o INSS da sua obra fica menor.`;
+  return [
+    `${inicio} São ${formatarReaisInteiros(r.economiaEstimada)} a menos (${pct}%${pct >= 50 ? ', mais da metade' : ''}), tudo dentro da Instrução Normativa RFB 2.021/2021, a regra oficial da Receita para obras.${parcela}`,
+  ];
 }

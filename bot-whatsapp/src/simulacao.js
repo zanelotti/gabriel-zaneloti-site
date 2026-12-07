@@ -476,7 +476,7 @@ export function montarMensagemSimulacao(d, r, { nome = '' } = {}) {
     return `${topo}\n• INSS sem planejamento: ${reais(r.inssEstimado)}\n\nCom esses dados, o Fator de Ajuste sozinho não mostra economia, mas há outras frentes (notas fiscais, mão de obra comprovada, tempo da obra).`;
   }
   const parcela = r.parcelamento?.aplicavel
-    ? `\nO saldo dos meses em atraso ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas} vezes (parcelas de cerca de ${reais(r.parcelamento.valorParcela)}).`
+    ? `\nO saldo dos meses em atraso ainda pode ser parcelado em até ${r.parcelamento.numeroParcelas} vezes (parcelas de ${reais(r.parcelamento.valorParcela)}).`
     : r.emAndamento
       ? '\nComo a obra está em andamento, o INSS dela é pago mês a mês, conforme a obra avança.'
       : '';

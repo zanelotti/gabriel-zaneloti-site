@@ -12,11 +12,11 @@
  */
 import { COLUNAS_COM_ACOMPANHAMENTO, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
-import { dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
+import { citouNumerosDoCalculo, dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
 import { detectarOrigemSite, ehLeadExterno, idLeadEbook, montarBoasVindas, novoIdLeadExterno, origemDoLead, rotuloDaOrigem } from './origem.js';
 import { mensagensDoParceiro } from './parceiros.js';
-import { gerarPdfSimulacao, MARCA_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from './pdf-simulacao.js';
+import { CONVITE_RESULTADO, gerarPdfSimulacao, MARCA_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from './pdf-simulacao.js';
 import { camposDoLead, montarEmailSimulacao, montarMensagemSimulacao, normalizarEntrada, simular } from './simulacao.js';
 import { aleatorio, calcularHonorario, dormir, formatarReaisInteiros, leadValorAlto, limparNomeInformado, normalizarTelefoneBR, primeiroNomePessoa, soDigitos } from './util.js';
 
@@ -24,9 +24,9 @@ const VINTE_E_QUATRO_H = 24 * 60 * 60 * 1000;
 const TRINTA_MIN = 30 * 60 * 1000;
 const MAX_ANEXOS = 4; // fotos/PDFs lidos por resposta (os mais recentes)
 const MSG_SO_TEXTO = 'Recebi o seu arquivo, mas por aqui eu consigo ler só texto. Consegue me escrever em poucas palavras?';
-// Depois do PDF a Lia já mandou, em mensagens separadas, a economia em % (pedido do Gabriel, 27/11). O modelo só fecha com a pergunta.
+// v77 (Gabriel, 07/12): a simulação vai ESCRITA na conversa (valores em reais), sem PDF. Depois dela, o convite no lugar da pergunta do CNO/CND.
 const ORIENTACAO_DEPOIS_DA_ECONOMIA =
-  'O PDF com a simulação JÁ foi enviado e, logo depois, você JÁ mandou UMA mensagem com a economia em porcentagem, a normativa da Receita e o parcelamento (está no histórico). NÃO repita nada disso, NÃO diga de novo que mandou o PDF e NÃO cite valores em reais. Escreva só UMA mensagem curta com UMA pergunta objetiva sobre a obra que ajude a fechar (por exemplo, se ela vai precisar da CND para averbar, vender ou financiar). Sem dizer que é estimativa nem que o Gabriel vai confirmar ou analisar. NÃO fale de honorário ainda.';
+  `A simulação JÁ foi mandada escrita na conversa, com os valores em reais e a porcentagem (está no histórico). NÃO repita nenhum número, NÃO fale de PDF nem de arquivo. Escreva SÓ esta mensagem, exatamente assim: "${CONVITE_RESULTADO}". NÃO pergunte agora sobre CNO, CND ou outro dado da obra (isso fica para depois, na conversa). Sem dizer que é estimativa nem que o Gabriel vai confirmar ou analisar. NÃO fale de honorário ainda.`;
 
 export const MARCA_AUDIO = '[áudio transcrito] '; // a Lia sabe que veio de um áudio (a transcrição pode trocar alguma palavra)
 const ehMarcaDeMidia = (t) => /^\[o lead enviou [^\]]+\]$/.test(String(t || '').trim());
@@ -100,6 +100,25 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       return true;
     } catch (e) {
       log.warn(`[bot] não consegui enviar o PDF da simulação: ${e.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * v77: mostra a simulação ESCRITA na conversa (valores em reais e %), sem PDF (Gabriel, 07/12). Sem economia, vai o texto
+   * completo da simulação. Devolve true se mandou. Nunca derruba a conversa.
+   */
+  async function mostrarSimulacao(conversa, { nome, dados, r }) {
+    try {
+      // Obra de antes de 2021 não tem economia pelo Fator de Ajuste: vai o texto completo (só o INSS e as frentes de redução).
+      const msgs = r?.regime === 'gfip_anterior_2021' ? [] : mensagensDaEconomia({ nome, r });
+      const lista = msgs.length ? msgs : dados ? [montarMensagemSimulacao(dados, r, { nome })] : [];
+      if (!lista.length) return false;
+      for (const texto of lista) await enviar(conversa, texto);
+      log.info(`[bot] simulação mandada na conversa para ${conversa.telefone} (sem PDF).`);
+      return true;
+    } catch (e) {
+      log.warn(`[bot] não consegui mandar a simulação na conversa: ${e.message}`);
       return false;
     }
   }
@@ -272,13 +291,12 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     const sim = simulacaoDoLead(lead);
     if (!sim) return;
     const nome = primeiroNomePessoa(lead.nome) || '';
-    const foi = await enviarPdfSimulacao(conversa, { nome, ...sim });
+    const foi = await mostrarSimulacao(conversa, { nome, ...sim });
     if (!foi) return;
-    const n = await enviarMensagensDaEconomia(conversa, { nome, r: sim.r });
-    const texto = n ? perguntaDaObra(lead) : `Te mandei a simulação da sua obra em PDF. ${perguntaDaObra(lead)}`;
+    const texto = CONVITE_RESULTADO;
     try {
       if (validarSaida(texto, lead).ok) await enviar(conversa, texto);
-      await store.atualizarLead(lead.id, { nota: 'Simulação em PDF enviada logo depois da abertura (sem pedir confirmação dos dados).' });
+      await store.atualizarLead(lead.id, { nota: 'Simulação mandada na conversa logo depois da abertura (sem pedir confirmação dos dados).' });
     } catch (e) {
       log.warn(`[bot] não consegui mandar a pergunta depois do PDF: ${e.message}`);
     }
@@ -368,6 +386,8 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       let texto;
       if (nivel === MAX_FOLLOWUPS) texto = pronto(); // último: "você desistiu?" com a porta aberta
       else if (NIVEIS_DESISTIU.includes(nivel)) texto = msgDesistiuCurta({ lead, nomeContato: c.nome_contato || '' });
+      // v77: 1º lembrete de quem já viu os valores e ainda não viu o preço = economia em reais (mensagem pronta, sem gastar crédito).
+      else if (nivel === 1 && economiaApresentada && !['proposta_enviada', 'decidindo'].includes(lead?.status)) texto = pronto();
       else {
         // v55: a Lia escreve o lembrete a partir da conversa (retoma o ponto em que parou). Se não der, vai o pronto.
         const g = cerebro.gerarAcompanhamento ? await cerebro.gerarAcompanhamento({ lead, historico, nivel, nomeContato: c.nome_contato || '', log }) : null;
@@ -939,18 +959,12 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
         const sim = simulacaoDoLead(lead);
         if (!sim) return { ok: false, erro: 'este lead não tem simulação com valores; siga o roteiro sem números' };
         const historicoAtual = await store.historico(conversa.id);
-        if (historicoAtual.some((m) => m.direcao === 'bot' && m.texto === MARCA_PDF)) return { ok: true, ja_enviado: true, orientacao: 'O PDF já tinha sido enviado antes; não mande de novo. Siga o atendimento.' };
-        const nomePdf = nomeAtual || conversa.nome_contato || primeiroNomePessoa(lead.nome) || '';
-        const foi = await enviarPdfSimulacao(conversa, { nome: nomePdf, ...sim });
-        if (!foi) return { ok: false, erro: 'não consegui enviar o PDF agora; use passar_para_gabriel com o motivo "falha ao enviar o PDF da simulação"' };
-        const empolgou = await enviarMensagensDaEconomia(conversa, { nome: nomePdf, r: sim.r });
-        return {
-          ok: true,
-          enviado: true,
-          orientacao: empolgou
-            ? ORIENTACAO_DEPOIS_DA_ECONOMIA
-            : 'O PDF com a simulação JÁ foi enviado. Agora escreva UMA mensagem curta, SEM nenhum valor em reais e sem percentuais: diga que mandou a simulação da obra em PDF, sem dizer que é estimativa nem que o Gabriel vai confirmar ou analisar, e termine com UMA pergunta objetiva sobre a obra (passo 2 da ESTRATÉGIA DE VENDA). NÃO fale de honorário ainda.',
-        };
+        if (historicoAtual.some((m) => m.direcao === 'bot' && (m.texto === MARCA_PDF || citouNumerosDoCalculo(m.texto, lead))))
+          return { ok: true, ja_enviado: true, orientacao: 'A simulação já foi mostrada antes nesta conversa; não mande de novo. Siga o atendimento.' };
+        const nomeSim = nomeAtual || conversa.nome_contato || primeiroNomePessoa(lead.nome) || '';
+        const foi = await mostrarSimulacao(conversa, { nome: nomeSim, ...sim });
+        if (!foi) return { ok: false, erro: 'não consegui mandar a simulação agora; use passar_para_gabriel com o motivo "falha ao mandar a simulação"' };
+        return { ok: true, enviado: true, orientacao: ORIENTACAO_DEPOIS_DA_ECONOMIA };
       },
       // Simulação do INSS feita na conversa (quem chegou pelo botão do site): calcula, ENVIA ao cliente, avisa o Gabriel por e-mail e preenche o card.
       calcular_simulacao: async (args) => {
@@ -981,10 +995,11 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
 
         const r = simular(dados);
         await store.salvarDadosObra(lead.id, camposDoLead(dados, r));
-        // Pedido do Gabriel (25/11): os números vão SÓ no PDF, não no texto da conversa. Se o PDF falhar, manda o texto para o cliente não ficar sem nada.
-        const foiPdf = await enviarPdfSimulacao(conversa, { nome: nomeCliente || primeiroNomePessoa(lead.nome) || '', dados, r });
-        if (!foiPdf) await enviar(conversa, montarMensagemSimulacao(dados, r, { nome: nomeCliente }));
-        const empolgou = foiPdf ? await enviarMensagensDaEconomia(conversa, { nome: nomeCliente || primeiroNomePessoa(lead.nome) || '', r }) : 0;
+        // v77 (Gabriel, 07/12): a simulação vai escrita na conversa, sem PDF.
+        const temEconomiaTxt = r.regime !== 'gfip_anterior_2021' && r.economiaEstimada > 0;
+        const mostrou = await mostrarSimulacao(conversa, { nome: nomeCliente || primeiroNomePessoa(lead.nome) || '', dados, r });
+        if (!mostrou) return { ok: false, erro: 'não consegui mandar a simulação agora; use passar_para_gabriel com o motivo "falha ao mandar a simulação"' };
+        const empolgou = temEconomiaTxt;
         simulacoesFeitas.set(conversa.id, feitas + 1);
         log.info(`[bot] simulação enviada a ${conversa.telefone} (${dados.estado}, ${dados.areaPrincipal} m²).`);
 
@@ -1008,10 +1023,8 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
           enviada: true,
           tem_estimativa_de_economia: temEconomia,
           orientacao: empolgou
-            ? `${ORIENTACAO_DEPOIS_DA_ECONOMIA} Na resposta seguinte: VALOR (como a redução funciona, o que o Gabriel faz, prova) e o convite para mostrar o investimento; honorário só quando ela perguntar ou aceitar.`
-            : temEconomia
-            ? 'A simulação JÁ foi enviada à pessoa em PDF na conversa e por e-mail ao Gabriel. Agora escreva UMA mensagem curta, SEM valores em reais e sem repetir os números: diga que mandou a simulação em PDF com os valores da obra, sem dizer que é estimativa nem que o Gabriel vai confirmar ou analisar, e termine com UMA pergunta objetiva sobre a obra que ajude a fechar (por exemplo, se ela vai precisar da CND para averbar, vender ou financiar). Na resposta seguinte: VALOR (como a redução funciona, o que o Gabriel faz, prova) e o convite para mostrar o investimento; honorário só quando ela perguntar ou aceitar.'
-            : 'A simulação JÁ foi enviada à pessoa em PDF (só o INSS sem planejamento, sem economia calculada) e por e-mail ao Gabriel. Agora escreva UMA mensagem curta, SEM valores em reais, dizendo que obras assim costumam ter boas frentes de redução (como a decadência, com prova da época da obra), sem dizer que o Gabriel vai analisar ou confirmar, e termine com UMA pergunta objetiva (por exemplo, se ela tem habite-se, alvará ou IPTU da época). Na resposta seguinte: VALOR (como a redução funciona, o que o Gabriel faz, prova) e o convite para mostrar o investimento; honorário só quando ela perguntar ou aceitar.',
+            ? ORIENTACAO_DEPOIS_DA_ECONOMIA
+            : 'A simulação JÁ foi mandada escrita na conversa (só o INSS sem planejamento, sem economia calculada) e por e-mail ao Gabriel. Agora escreva UMA mensagem curta, SEM repetir valores, dizendo que obras assim costumam ter boas frentes de redução (como a decadência, com prova da época da obra), sem dizer que o Gabriel vai analisar ou confirmar, e termine com UMA pergunta objetiva (por exemplo, se ela tem habite-se, alvará ou IPTU da época). Na resposta seguinte: VALOR (como a redução funciona, o que o Gabriel faz, prova) e o convite para mostrar o investimento; honorário só quando ela perguntar ou aceitar.',
         };
       },
     };

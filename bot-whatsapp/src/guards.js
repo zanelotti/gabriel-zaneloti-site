@@ -243,7 +243,7 @@ export function pediuInvestimentoNaConversa(historico = []) {
 
 /** A conversa já teve o convite "posso te mostrar o investimento?". */
 export function jaConvidouInvestimento(historico = []) {
-  return historico.some((m) => m.direcao !== 'lead' && /mostrar o investimento/i.test(String(m.texto || '')));
+  return historico.some((m) => m.direcao !== 'lead' && /mostrar (como funciona e )?o investimento/i.test(String(m.texto || '')));
 }
 
 /**
