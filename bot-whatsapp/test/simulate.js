@@ -381,7 +381,8 @@ await teste('validarSaida bloqueia palavras e promessas proibidas', () => {
     'A economia estimada é de R$ 42.000.',
   ]) assert.equal(validarSaida(ruim, l).ok, false, ruim);
   assert.equal(validarSaida('A simulação da sua obra está no PDF que enviei. Você vai precisar da CND para averbar, vender ou financiar o imóvel?', l).ok, true);
-  assert.equal(validarSaida('Para empresa, o Gabriel analisa a contabilidade e as notas da obra.', l).ok, true);
+  assert.equal(validarSaida('Para empresa, o Gabriel analisa a contabilidade e as notas da obra.', l).ok, false, 'v78: nunca "analisa"/"análise"');
+  assert.equal(validarSaida('Para empresa, o Gabriel confere a contabilidade e as notas da obra.', l).ok, true);
   assert.equal(validarSaida('A economia ficou em R$ 42.000,00.', l).ok, true);
 });
 
@@ -513,7 +514,7 @@ await teste('teto de mensagens em 24h trava os envios e avisa', async () => {
 
 await teste('lead pergunta o custo: assistente responde (12% sobre economia comprovada)', async () => {
   const ctx = montar({
-    roteiro: [texto('É um percentual sobre a economia que a gente conseguir comprovar, calculado depois da análise do seu caso. O percentual é de 12%.\n\nO que pesa mais para você nessa decisão?')],
+    roteiro: [texto('É um percentual sobre a economia que a gente conseguir comprovar, calculado sobre o seu caso. O percentual é de 12%.\n\nO que pesa mais para você nessa decisão?')],
   });
   const l = lead();
   const c = await abrir(ctx, l);
@@ -2272,9 +2273,11 @@ await teste('prompt: Lia é a vendedora (estratégia de venda, fechamento sim/n�
   assert.match(s, /VENDEDORA do Gabriel/);
   assert.match(s, /# ESTRATÉGIA DE VENDA/);
   assert.match(s, /NÚMEROS \+ CONVITE/, 'v77: depois dos números vem o convite, não a pergunta do CNO');
-  assert.match(s, /posso te mostrar como funciona e o investimento\?/);
+  assert.match(s, /posso te explicar como o Gabriel chega nesse valor\?/);
+  assert.match(s, /CONVERSA E VALOR/, 'v78: conversa antes do preço');
+  assert.match(s, /NÃO ofereça a lista de dados nem fale de contrato nesta mesma mensagem/);
   assert.match(s, /PROIBIDO: perguntar a motivação/);
-  assert.match(s, /3\. VALOR \(na resposta seguinte, ANTES de qualquer preço\)/);
+  assert.match(s, /3\. CONVERSA E VALOR \(ANTES de qualquer preço/);
   assert.match(s, /posso te mostrar o investimento\?/);
   assert.match(s, /PROIBIDO falar de honorário, percentual ou formas de pagamento nesta etapa/);
   assert.match(s, new RegExp(PERGUNTA_FECHAMENTO.replace(/[?]/g, '\\?')));
@@ -2953,7 +2956,7 @@ await teste('o assistente passa a usar os números da calculadora depois que ela
 
 await teste('card de quem clicou no botão: nasce em "Contatado" e evolui sozinho (Proposta enviada, Decidindo)', async () => {
   const ctx = montar({
-    roteiro: [texto('O honorário é 12% sobre a economia comprovada na análise, com valor mínimo de R$ 800 para pessoa física.\n\nPosso te passar a lista de dados para o Gabriel já preparar o seu contrato?')],
+    roteiro: [texto('O honorário é 12% sobre a economia comprovada, com valor mínimo de R$ 800 para pessoa física.\n\nPosso te passar a lista de dados para o Gabriel já preparar o seu contrato?')],
   });
   await chegou(ctx, msgSite('final'));
   const c = ctx.store.conversas[0];
@@ -3311,7 +3314,7 @@ await teste('lead da calculadora: ao confirmar, a Lia manda os valores na conver
     roteiro: [
       texto('Sem nenhum planejamento, a Receita cobraria cerca de R$ 80.000 de INSS da sua obra. Com o planejamento, você pagaria cerca de R$ 38.000.'),
       [uso('enviar_simulacao_pdf', {})],
-      texto('Ficou alguma dúvida sobre esse resultado, ou posso te mostrar como funciona e o investimento?'),
+      texto('Ficou alguma dúvida sobre esse resultado, ou posso te explicar como o Gabriel chega nesse valor?'),
       [uso('enviar_simulacao_pdf', {}, 'tu_2')],
       texto('A redução vem do Fator de Ajuste. Ficou alguma dúvida sobre como funciona, ou posso te mostrar o investimento?'),
     ],
@@ -3325,7 +3328,7 @@ await teste('lead da calculadora: ao confirmar, a Lia manda os valores na conver
   assert.equal(novos.length, 2, 'valores + convite');
   assert.match(novos[0], /a Receita cobraria R\$[^]*você paga R\$[^]*a menos/);
   assert.doesNotMatch(novos[0], /cerca de|estimativ/);
-  assert.match(novos[1], /posso te mostrar como funciona e o investimento\?/);
+  assert.match(novos[1], /posso te explicar como o Gabriel chega nesse valor\?/);
   const qtd = () => ctx.wa.enviados.filter((m) => /a Receita cobraria R\$/.test(m.texto)).length;
   await ctx.bot.aoReceber({ telefone: c.telefone, texto: 'Sim, vou precisar' });
   await ctx.bot.responder(c.id);
@@ -3336,7 +3339,7 @@ await teste('lead da calculadora: ao confirmar, a Lia manda os valores na conver
 await teste('v77: a simulação vai escrita na conversa (reais e %), sem ressalva, e depois só o convite', async () => {
   const l = lead({ estado: 'SP', destinacao: 'residencial_unifamiliar', tipo_obra: 'alvenaria', categoria: 'obra_nova', data_fim: '2024-06-01' });
   const ctx = montar({
-    roteiro: [[uso('enviar_simulacao_pdf', {})], texto('Ficou alguma dúvida sobre esse resultado, ou posso te mostrar como funciona e o investimento?')],
+    roteiro: [[uso('enviar_simulacao_pdf', {})], texto('Ficou alguma dúvida sobre esse resultado, ou posso te explicar como o Gabriel chega nesse valor?')],
   });
   const c = await abrir(ctx, l);
   const antes = ctx.wa.enviados.length;
@@ -3348,7 +3351,7 @@ await teste('v77: a simulação vai escrita na conversa (reais e %), sem ressalv
   assert.equal(novos.length, 2, 'uma mensagem com os valores + o convite (sem inundar o cliente, Gabriel 01/12)');
   assert.match(novos[0], /R\$[^]*a menos \(52%, mais da metade\)/);
   assert.match(novos.join(' '), /Instrução Normativa RFB 2\.021\/2021/);
-  assert.match(novos.at(-1), /como funciona e o investimento\?$/);
+  assert.match(novos.at(-1), /como o Gabriel chega nesse valor\?$/);
   assert.doesNotMatch(novos.join(' '), /CNO|CND/, 'v77: sem pergunta do CNO/CND logo depois dos valores');
   for (const m of novos) {
     assert.ok(m.length < 360, `mensagem curta: ${m}`);
@@ -3642,7 +3645,8 @@ await teste('investimento: "Mostrar o investimento" mostra o preço na hora e nu
   const tudo = r.mensagens.join('\n');
   assert.match(tudo, /honorário é de R\$/);
   assert.match(tudo, /6x sem juros/);
-  assert.match(tudo, /lista de dados/);
+  assert.match(tudo, /O que você achou\?/, 'v78: depois do preço, pergunta como ficou (sem oferecer o contrato)');
+  assert.doesNotMatch(tudo, /lista de dados|contrato\?/);
   assert.doesNotMatch(tudo, /mostrar o investimento/);
   assert.equal(chamadas.length, 2, 'pede uma reescrita e depois usa a mensagem pronta');
   assert.match(chamadas[0].system, /pediu para ver o investimento/);
@@ -3671,7 +3675,7 @@ await teste('lead da calculadora com economia (abertura com simulação ligada):
   assert.equal(ctx.wa.arquivos.length, 0, 'sem PDF');
   assert.match(textos[0], /te mostro agora/i);
   assert.match(textos[1], /R\$[^]*\(52%/);
-  assert.match(textos.at(-1), /como funciona e o investimento\?$/);
+  assert.match(textos.at(-1), /como o Gabriel chega nesse valor\?$/);
   for (const t of textos) assert.doesNotMatch(t, /confirm|Está certo|é isso mesmo|PDF/i, t);
 });
 
@@ -3688,7 +3692,7 @@ await teste('cliente que mandou os dados pela tela final da simulação recebe o
 await teste('obra em andamento: depois dos valores vem o convite, não a pergunta do CNO; sem economia, só a abertura', async () => {
   const ctx = montar({ cfg: { pdfNaAbertura: true } });
   await abrir(ctx, lead({ data_fim: '2030-01-01' }));
-  assert.match(ctx.wa.enviados.at(-1).texto, /como funciona e o investimento\?$/);
+  assert.match(ctx.wa.enviados.at(-1).texto, /como o Gabriel chega nesse valor\?$/);
   assert.ok(ctx.wa.enviados.some((m) => /mês a mês, conforme a obra avança/.test(m.texto)));
   const ctx2 = montar({ cfg: { pdfNaAbertura: true } });
   await abrir(ctx2, lead({ data_inicio: '2018-02-01', economia_estimada: null, percentual_reducao: null }));
@@ -3891,6 +3895,25 @@ await teste('v77: quem já viu os valores recebe o 1º lembrete com a economia e
   const eco = Math.round(l.economia_estimada).toLocaleString('pt-BR');
   assert.match(ctx.wa.enviados.at(-1).texto.replace(/ /g, ' '), new RegExp(`sua obra tem R\\$ ${eco.replace('.', '\\.')} de economia no INSS\\. Quer que eu te mostre como funciona\\?$`));
   assert.equal(ctx.client.chamadas.length, antesIA, 'sem gastar crédito');
+});
+
+await teste('v78: aceitar o convite depois dos valores NÃO solta o honorário; a Lia conversa primeiro', async () => {
+  const { CONVITE_RESULTADO } = await import('../src/pdf-simulacao.js');
+  const comPreco = 'O honorário é de R$ 5.040 e cobre tudo. O que você achou? Ficou alguma dúvida sobre o investimento ou sobre como funciona?';
+  const conversa = 'Entendi. Esses 15 mil foram de INSS da obra, pagos à Receita, ou foram outro gasto da obra?';
+  const l = lead();
+  const hist = [
+    { direcao: 'bot', texto: 'Maria, sem planejamento a Receita cobraria R$ 80.000 de INSS da sua obra.' },
+    { direcao: 'bot', texto: CONVITE_RESULTADO },
+    { direcao: 'lead', texto: 'pode me mostrar sim, porém o valor pago foi de 15 mil' },
+  ];
+  const chamadas = [];
+  const respostas = [comPreco, conversa];
+  const cerebro = criarCerebro({ modelo: 'teste', config, client: { messages: { async create(p) { chamadas.push(p); return { content: [{ type: 'text', text: respostas.shift() }], stop_reason: 'end_turn' }; } } } });
+  const r = await cerebro.gerarResposta({ lead: l, historico: hist, ferramentas: {}, log: silencioso });
+  assert.deepEqual(r.mensagens, [conversa], 'o preço é barrado; sai a pergunta sobre os 15 mil');
+  assert.doesNotMatch(chamadas[0].system, /# AGORA \(prioridade máxima\)/, 'não força o preço');
+  assert.match(chamadas[0].system, /Esses 15 mil foram de INSS da obra/, 'o prompt ensina a perguntar sobre a informação nova');
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);

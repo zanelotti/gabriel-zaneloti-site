@@ -7,7 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { aceitouListaDeDados, aceitouVerInvestimento, jaConvidouInvestimento, pediuInvestimentoNaConversa, tirarPerguntasRepetidas, citouNumerosDoCalculo, jaTemListaDeDados, prometeDadosSemLista, dividirMensagens, falaDeHonorario, leadPerguntouPreco, muitoLonga, passagemJustificada, precisaExplicarNumeros, repeticaoExcessiva, validarSaida } from './guards.js';
 import { citouHonorarios } from './funil.js';
 import { formatarTrechos } from './documentos.js';
-import { CONVITE_RESULTADO, MARCA_PDF } from './pdf-simulacao.js';
+import { MARCA_PDF } from './pdf-simulacao.js';
 import { formatarAprendidos } from './aprendizado.js';
 import { ehLeadExterno } from './origem.js';
 import { montarSistema } from './prompt.js';
@@ -292,11 +292,7 @@ export function criarCerebro({ apiKey, modelo, config, client, conhecimento = { 
     const ferramentasApi = temBusca ? [...base, FERRAMENTA_DOCUMENTOS] : base;
     let consultas = 0;
     let system = montarSistema(lead, config, conhecimento.texto, trechos.texto, espera, nomeContato, aprendidos, parcelamentoCitado);
-    // v77: o convite depois dos valores é "posso te mostrar como funciona e o investimento?". Aceitou: como funciona em 1 ou 2 frases + honorário.
-    const convidouComoFunciona = historico.some((m) => m.direcao !== 'lead' && String(m.texto || '').includes(CONVITE_RESULTADO));
-    if (pediuInvestimento && convidouComoFunciona) {
-      system += '\n\n# AGORA (prioridade máxima)\nA pessoa aceitou ver como funciona e o investimento (ou perguntou o preço) e ainda não recebeu o preço. Se a última mensagem dela trouxer outra pergunta, responda-a em UMA frase curta. Depois, nesta MESMA resposta: em 1 ou 2 frases curtas, como o Gabriel chega nesse valor (Fator de Ajuste da Instrução Normativa 2.021/2021, enquadramento correto da obra) e o que ele faz até a CND; em seguida o honorário (linha "COMO APRESENTAR O HONORÁRIO" ou "HONORÁRIO" dos DADOS DO LEAD), as formas de pagamento em meia frase e a pergunta de fechamento. Não repita nenhuma pergunta já feita.';
-    } else if (pediuInvestimento) {
+    if (pediuInvestimento) {
       system += '\n\n# AGORA (prioridade máxima)\nA pessoa pediu para ver o investimento (agora ou antes nesta conversa) e ainda não recebeu o preço. Se a última mensagem dela trouxer outra pergunta, responda-a em UMA frase curta; em seguida, nesta MESMA resposta, apresente o honorário (linha "COMO APRESENTAR O HONORÁRIO" ou "HONORÁRIO" dos DADOS DO LEAD), as formas de pagamento em meia frase e termine com a pergunta de fechamento. Não explique o serviço de novo e não repita nenhuma pergunta já feita.';
     }
     // Nunca repete uma pergunta já feita na conversa (pedido do Gabriel, 27/11/2026). Se só sobrar pergunta repetida, manda o texto como veio.

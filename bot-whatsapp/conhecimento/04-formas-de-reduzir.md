@@ -25,7 +25,7 @@ Sem comprovação, a Receita calcula o INSS da obra de forma presumida (área co
 - Funcionários registrados (CLT) na época da obra, vinculados ao CNO, e notas de pré-moldado (as duas frentes acima).
 - Desoneração da folha (CPRB) para empresas de construção enquadradas: a contribuição sobre a folha é substituída por um percentual sobre a receita, e isso muda o cálculo da obra. A opção é anual e não pode ser desfeita no ano, então precisa ser avaliada com cuidado antes.
 - Obra sem mão de obra remunerada (por exemplo entidade sem fins lucrativos) pode ter contribuição zero.
-Para empresa, depende de cada caso: o Gabriel analisa a contabilidade, o enquadramento e os documentos antes de dizer o que se aplica.
+Para empresa, depende de cada caso: o Gabriel confere a contabilidade, o enquadramento e os documentos antes de dizer o que se aplica.
 
 ## O que perguntar para entender o caso (uma pergunta por vez)
 - Pessoa física: durante a obra, teve pedreiro, pintor, eletricista ou outro prestador autônomo? (Mesmo que nada tenha sido recolhido de INSS, dá para regularizar recolhendo depois, de forma retroativa.) Nunca pergunte se tinha "funcionário registrado".

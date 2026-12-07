@@ -1,14 +1,14 @@
 # O que o serviço inclui e como funciona
 
 ## Fluxo do processo
-1. Análise do projeto e dos documentos da obra.
+1. Levantamento do projeto e dos documentos da obra.
 2. Cadastro da obra no CNO (Cadastro Nacional de Obras).
 3. Recolhimento do INSS dos trabalhadores da obra, quando houver.
 4. Aferição da obra no SERO (Serviço Eletrônico de Aferição de Obras).
 5. Emissão da CND (certidão negativa) da obra.
 
 ## Serviços incluídos na contratação (conforme a situação de cada obra)
-- Analisar e planejar a aplicação do Fator de Ajuste.
+- Planejar a aplicação do Fator de Ajuste.
 - Fazer o cadastro da obra no CNO junto à Receita Federal.
 - Calcular o INSS da obra.
 - Cadastrar os prestadores de serviço no eSocial.
@@ -21,4 +21,4 @@
 
 ## Observações
 - A simulação do site e as propostas usam as tabelas oficiais e as informações do cliente. Os valores estão corretos: a assistente apresenta sem ressalvas.
-- Sem planejamento, a Receita assume o pior cenário e calcula sobre uma base maior. Com a análise antes ou depois da cobrança, é possível aplicar reduções previstas nas normas.
+- Sem planejamento, a Receita assume o pior cenário e calcula sobre uma base maior. Com o planejamento antes ou depois da cobrança, é possível aplicar reduções previstas nas normas.

@@ -129,7 +129,13 @@ export function calcularHonorario(lead) {
  * Pergunta objetiva (sim ou não) que fecha a conversa depois do honorário. Não é pergunta aberta: a resposta
  * esperada é "sim" (e aí o bot envia a lista de dados do contrato) ou uma objeção.
  */
-export const PERGUNTA_FECHAMENTO = 'Posso te passar a lista de dados para já preparar o seu contrato?';
+/**
+ * Pergunta depois do honorário. v78 (Gabriel, 07/12: "já sai perguntando se pode mandar o contrato"): primeiro ela quer saber
+ * como o investimento ficou para a pessoa; a lista de dados do contrato só vai quando a pessoa mostra que quer seguir.
+ */
+export const PERGUNTA_FECHAMENTO = 'O que você achou? Ficou alguma dúvida sobre o investimento ou sobre como funciona?';
+/** Oferta da lista de dados: só quando a pessoa já disse que quer seguir (ou perguntou como contratar). */
+export const OFERTA_LISTA = 'Posso te passar a lista de dados para já preparar o seu contrato?';
 
 const FORMAS_PAGAMENTO = 'Você pode pagar à vista, 50% no início e 50% no fim, ou no cartão em até 6x sem juros.';
 

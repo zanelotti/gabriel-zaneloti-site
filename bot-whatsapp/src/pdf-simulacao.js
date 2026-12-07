@@ -326,8 +326,12 @@ export async function gerarPdfSimulacao({ nome = '', dados, r, hoje = new Date()
   return Buffer.from(await doc.save());
 }
 
-/** Convite depois dos valores (v77, Gabriel 07/12): no lugar da pergunta do CNO/CND. */
-export const CONVITE_RESULTADO = 'Ficou alguma dúvida sobre esse resultado, ou posso te mostrar como funciona e o investimento?';
+/**
+ * Convite depois dos valores (v77, Gabriel 07/12: no lugar da pergunta do CNO/CND).
+ * v78 (Gabriel 07/12: "ela manda os honorários, não mostra valor, não conversa"): o convite é só para explicar como funciona;
+ * o investimento vem depois, quando a conversa já passou valor.
+ */
+export const CONVITE_RESULTADO = 'Ficou alguma dúvida sobre esse resultado, ou posso te explicar como o Gabriel chega nesse valor?';
 
 /**
  * Mensagem com a simulação escrita na conversa (v77, Gabriel 07/12: o valor em reais aparece na conversa e o PDF não vai mais;
