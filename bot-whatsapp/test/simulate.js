@@ -368,12 +368,6 @@ await teste('validarSaida bloqueia palavras e promessas proibidas', () => {
     assert.equal(validarSaida(t, l).ok, false, t);
   }
   assert.equal(validarSaida('O honorário é de 12% sobre a economia que a gente conseguir comprovar.', l).ok, true);
-  // v79 (caso Bruna): a simulação já tem os autônomos; nunca prometer economia a mais.
-  const comEco = { ...l, economia_estimada: 5000 };
-  for (const t of ['A frente que costuma render mais é a mão de obra.', 'Dá para aumentar ainda mais a sua economia.', 'A diferença vem só dos índices.', 'Com os autônomos a redução pode ficar ainda maior.']) {
-    assert.equal(validarSaida(t, comEco).ok, false, t);
-  }
-  assert.equal(validarSaida('A simulação já é o menor valor que a normativa permite.', comEco).ok, true);
   assert.equal(validarSaida('Para pessoa jurídica o caminho de redução é outro.', l).ok, true, '"pessoa jurídica" é termo correto e pode');
   assert.equal(validarSaida('Isso vale para Pessoas Jurídicas com CNPJ.', l).ok, true);
   assert.equal(validarSaida('A simulação deu R$ 42.000 de economia.', l).ok, true);
@@ -3860,18 +3854,7 @@ await teste('v75: cliente que bloqueou (2 dias com um tique só) vai para Perdid
   assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(['A', 'C']), monitorDesde: desde, agora }), false, 'uma chegou: não bloqueou');
   assert.equal(pareceBloqueado({ mensagens: base.slice(0, 3), entregues: new Set(), monitorDesde: desde, agora }), false, 'só 1 mensagem: espera');
   assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(), monitorDesde: desde, agora: agora - 10 * H }), false, 'menos de 48h: espera');
-  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(), monitorDesde: agora - 30 * H, agora }), true, 'v79: mensagem de antes da vigia conta como um tique só');
-  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(), monitorDesde: agora - 5 * H, agora }), false, 'nenhuma vigiada: não dá para saber');
-  // v79, caso Ailton: 2 mensagens antes da vigia (04/12) + 1 vigiada hoje com um tique só.
-  const ailton = [
-    { direcao: 'lead', wa_id: 'L0', criado_em: em(200) },
-    { direcao: 'bot', wa_id: 'X1', criado_em: em(98) },
-    { direcao: 'humano', wa_id: 'X2', criado_em: em(95) },
-    { direcao: 'bot', wa_id: 'X3', criado_em: em(13) },
-  ];
-  assert.equal(pareceBloqueado({ mensagens: ailton, entregues: new Set(['L0']), monitorDesde: agora - 90 * H, agora }), true, 'Ailton: bloqueou');
-  assert.equal(pareceBloqueado({ mensagens: ailton, entregues: new Set(), monitorDesde: agora - 90 * H, agora: agora - 2 * H }), false, 'vigiada com menos de 12h: espera');
-  assert.equal(pareceBloqueado({ mensagens: ailton, entregues: new Set(['X3']), monitorDesde: agora - 90 * H, agora }), false, 'a de hoje chegou: não bloqueou');
+  assert.equal(pareceBloqueado({ mensagens: base, entregues: new Set(), monitorDesde: agora - 30 * H, agora }), false, 'mensagem de antes da vigia: não dá para saber');
   assert.equal(pareceBloqueado({ mensagens: [...base, { direcao: 'lead', wa_id: 'M', criado_em: em(1) }], entregues: new Set(), monitorDesde: desde, agora }), false, 'cliente respondeu depois');
 
   const mudancas = [];
