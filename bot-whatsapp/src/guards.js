@@ -21,6 +21,10 @@ export function pediuParar(texto) {
 }
 
 // Palavras e promessas que o Gabriel NÃO quer em texto enviado a lead.
+/** Promessa de economia além da simulação (v79). */
+export const REGEX_ECONOMIA_A_MAIS =
+  /\b(?:aumentar|ampliar|aumenta|amplia|aumento)\b[^.!?\n]{0,40}\b(?:economia|redu[cç][aã]o|desconto)\b|\b(?:economia|redu[cç][aã]o)\b[^.!?\n]{0,30}\b(?:ainda maior|maior ainda|ainda mais|pode crescer|pode subir)\b|\brender(?:ia)? mais\b|\bvem s[oó] dos [ií]ndices\b|\bpodem? zerar o d[ée]bito\b/i;
+
 const PROIBIDAS = [
   // O Gabriel é SEMPRE "Gabriel" (pedido dele, 26/11). Nunca só o sobrenome. "Gabriel Zaneloti" junto pode.
   [/(?<!gabriel\s{1,3})\bzan+el+ot+i\b/i, 'o sobrenome "Zaneloti" sozinho (chame-o sempre de "Gabriel"; para não repetir o nome, use "ele" ou "nós")'],
@@ -122,6 +126,15 @@ export function validarSaida(texto, lead, valoresExtras = [], { ignorarClt = fal
       ok: false,
       motivo:
         'fala em parcelar o saldo/INSS da obra, mas esta obra está EM ANDAMENTO e obra em andamento não parcela: o INSS é pago mês a mês, conforme a obra avança (o parcelamento só vale para meses já em atraso). Reescreva sem falar em parcelamento do INSS.',
+    };
+  }
+
+  // v79 (Gabriel, 08/12, caso Bruna): a simulação JÁ aplica o Fator de Ajuste (autônomos). Nada de prometer economia a mais.
+  if (lead?.responsavel !== 'PJ' && Number(lead?.economia_estimada) > 0 && REGEX_ECONOMIA_A_MAIS.test(t)) {
+    return {
+      ok: false,
+      motivo:
+        'sugere que a economia pode aumentar além da simulação (autônomos, Fator de Ajuste ou outra frente). A simulação JÁ é o resultado com planejamento, com o Fator de Ajuste e os autônomos. Reescreva sem prometer economia a mais e sem desmerecer o valor: mostre o que o Gabriel faz para ela pagar só esse valor e ter a CND',
     };
   }
 

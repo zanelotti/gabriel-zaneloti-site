@@ -7,6 +7,7 @@
  */
 const HORA = 3600 * 1000;
 export const ESPERA_BLOQUEIO_MS = 48 * HORA;
+export const ESPERA_UMA_VIGIADA_MS = 12 * HORA;
 const LIMITE_IDS = 4000;
 
 /**
@@ -23,11 +24,16 @@ export function pareceBloqueado({ mensagens, entregues, monitorDesde, agora = Da
     .slice(ultimaDoCliente + 1)
     .filter((m) => (m.direcao === 'bot' || m.direcao === 'humano') && m.wa_id && !String(m.wa_id).startsWith('teste-'));
   if (nossas.some((m) => entregues.has(m.wa_id))) return false; // alguma chegou: não bloqueou
+  // v79 (caso Ailton, 08/12): mensagens de antes da vigia contam como "sem dois tiques" (se tivessem chegado depois
+  // que a vigia começou, o WhatsApp teria avisado). Antes elas impediam a detecção para sempre.
+  if (nossas.length < 2) return false;
   const vigiadas = nossas.filter((m) => Date.parse(m.criado_em) >= monitorDesde);
-  if (vigiadas.length < 2) return false;
-  if (vigiadas.length !== nossas.length) return false; // tem mensagem de antes da vigia: não dá para ter certeza
-  const primeira = Date.parse(vigiadas[0].criado_em);
-  return agora - primeira >= ESPERA_BLOQUEIO_MS;
+  if (vigiadas.length < 1) return false; // nenhuma mensagem vigiada: não dá para saber
+  const primeira = Date.parse(nossas[0].criado_em);
+  if (agora - primeira < ESPERA_BLOQUEIO_MS) return false;
+  if (vigiadas.length >= 2) return true;
+  // Só uma vigiada: espera ela ficar 12h com um tique só.
+  return agora - Date.parse(vigiadas[0].criado_em) >= ESPERA_UMA_VIGIADA_MS;
 }
 
 /** Guarda quais mensagens chegaram (dois tiques), no bot_estado, para sobreviver a religamentos. */
