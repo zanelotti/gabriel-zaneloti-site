@@ -117,6 +117,8 @@ export interface Lead {
   createdAt: string;
   /** Código do parceiro que indicou este lead (vem do link `?ref=` do programa de parceiros). */
   parceiroRef?: string;
+  /** v80: palavra que a pessoa pesquisou no Google (utm_term do link do anúncio). Vai para as anotações do card. */
+  palavraPesquisada?: string;
 
   // --------------------------------------------------------------------
   // Campos do CRM (só existem nos leads vindos do Supabase — a captura

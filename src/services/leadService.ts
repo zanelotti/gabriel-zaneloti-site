@@ -1,5 +1,5 @@
 import type { Lead, NewLeadInput } from '@/types/lead';
-import { getParceiroRef } from '@/services/attribution';
+import { getAttribution, getParceiroRef } from '@/services/attribution';
 
 /**
  * ============================================================================
@@ -124,7 +124,13 @@ export const leadService = {
   async createLead(input: NewLeadInput): Promise<Lead> {
     // Programa de parceiros: se o visitante veio de um link `?ref=`, o lead leva o código do parceiro.
     const parceiroRef = getParceiroRef();
-    const lead = await activeAdapter.create(parceiroRef ? { ...input, parceiroRef } : input);
+    // v80: palavra pesquisada no Google (o gestor de tráfego põe utm_term={keyword} no link de cada anúncio).
+    const palavraPesquisada = getAttribution().utmTerm?.trim().slice(0, 120) || undefined;
+    const lead = await activeAdapter.create({
+      ...input,
+      ...(parceiroRef ? { parceiroRef } : {}),
+      ...(palavraPesquisada ? { palavraPesquisada } : {}),
+    });
     notifyByEmail(lead);
     return lead;
   },

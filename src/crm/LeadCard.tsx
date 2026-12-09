@@ -23,8 +23,15 @@ function timeAgo(iso: string): string {
   return diffMonths === 1 ? 'há 1 mês' : `há ${diffMonths} meses`;
 }
 
+/** v80: palavra que a pessoa pesquisou no Google (gravada nas anotações quando o lead chega pelo anúncio). */
+export function palavraPesquisadaDasNotas(notas: string | null | undefined): string | null {
+  const m = /Palavra pesquisada no Google:\s*(.+)/i.exec(notas ?? '');
+  return m ? m[1].trim() : null;
+}
+
 export function LeadCard({ lead, onClick, onDragStart, onDragEnd, isDragging }: LeadCardProps) {
   const detalhes = [lead.estado, lead.tipoObra].filter(Boolean).join(' · ');
+  const palavra = palavraPesquisadaDasNotas(lead.notas);
 
   return (
     <button
@@ -46,6 +53,11 @@ export function LeadCard({ lead, onClick, onDragStart, onDragEnd, isDragging }: 
 
       <p className="mt-1 whitespace-nowrap text-xs tabular-nums text-navy-500">{lead.whatsapp || 'Sem WhatsApp'}</p>
       {detalhes && <p className="mt-0.5 break-words text-[11px] capitalize text-navy-400">{detalhes}</p>}
+      {palavra && (
+        <p className="mt-1 break-words text-[11px] text-navy-500" title="Palavra pesquisada no Google">
+          🔎 {palavra}
+        </p>
+      )}
 
       {lead.economiaEstimada !== null && (
         // Colunas agora são largas: economia e honorário cabem lado a lado.

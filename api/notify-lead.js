@@ -634,6 +634,7 @@ function buildEmailHtml(lead) {
       <h2 style="margin:0 0 4px;font-size:20px;">Nova simulação no site 🎯</h2>
       <p style="margin:0 0 20px;color:#6b7280;font-size:14px;">${escapeHtml(lead.nome || 'Alguém')} acabou de preencher a calculadora de INSS de obras.</p>
       ${avisoParceiro}
+      ${lead.palavraPesquisada ? `<p style="margin:0 0 16px;color:#475569;font-size:13px;">🔎 <strong>Palavra pesquisada no Google:</strong> ${escapeHtml(String(lead.palavraPesquisada).slice(0, 120))}</p>` : ''}
       ${avisoPJ}
       ${avisoGfipAnterior}
       ${linhaResultado}
@@ -673,8 +674,17 @@ function toSupabaseRow(lead) {
     percentual_reducao: lead.percentualReducao ?? null,
     valor_apos_reducao: lead.valorAposReducao ?? null,
     created_at: lead.createdAt || new Date().toISOString(),
-    ...(lead.parceiroRef ? { notas: `Indicação de parceiro: ${String(lead.parceiroRef).slice(0, 40)}` } : {}),
+    ...(notasIniciais(lead) ? { notas: notasIniciais(lead) } : {}),
   };
+}
+
+/** v80: anotações que o lead já leva ao entrar no CRM (parceiro que indicou e palavra pesquisada no Google). */
+function notasIniciais(lead) {
+  const linhas = [];
+  if (lead.parceiroRef) linhas.push(`Indicação de parceiro: ${String(lead.parceiroRef).slice(0, 40)}`);
+  const palavra = String(lead.palavraPesquisada ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (palavra) linhas.push(`Palavra pesquisada no Google: ${palavra}`);
+  return linhas.join('\n');
 }
 
 /**
