@@ -5,6 +5,7 @@ import { LEAD_STATUS_LABEL, LEAD_STATUS_ORDER, MOTIVO_PERDA_LABEL, MOTIVO_PERDA_
 import { crmLeadService } from '@/services/crmService';
 import { formatArea, formatCurrency, formatDateBR } from '@/utils/formatters';
 import { STATUS_STYLES } from './statusStyles';
+import { AgendarCallForm } from './AgendarCallForm';
 
 interface LeadDetailModalProps {
   lead: Lead;
@@ -102,6 +103,8 @@ export function LeadDetailModal({ lead, onClose, onChange }: LeadDetailModalProp
             Chamar no WhatsApp
           </a>
         )}
+
+        <AgendarCallForm lead={lead} />
 
         <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-navy-50 p-4 text-sm">
           <div>

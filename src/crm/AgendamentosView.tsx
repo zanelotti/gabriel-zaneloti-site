@@ -137,8 +137,8 @@ export function AgendamentosView({ agendamentos, onChange }: AgendamentosViewPro
     const seen = new Set<string>();
     const rows: string[][] = [];
     for (const a of ativos) {
-      const key = a.email.toLowerCase();
-      if (seen.has(key)) continue;
+      const key = a.email.toLowerCase() || a.whatsapp;
+      if (!key || seen.has(key)) continue;
       seen.add(key);
       const { first, last } = splitNome(a.nome);
       rows.push([a.email.toLowerCase(), a.whatsapp ? `+55${a.whatsapp}` : '', first, last, 'BR', '']);
@@ -271,7 +271,9 @@ export function AgendamentosView({ agendamentos, onChange }: AgendamentosViewPro
                     </a>
                     <div className="text-xs text-navy-400">{a.email || '—'}</div>
                   </td>
-                  <td className="max-w-[16rem] px-4 py-3 text-xs text-navy-600">{a.observacoes || '—'}</td>
+                  <td className="max-w-[16rem] px-4 py-3 text-xs text-navy-600">
+                    <ObservacoesAgendamento texto={a.observacoes} />
+                  </td>
                   <td className="px-4 py-3 text-xs text-navy-600">{origemLabel(a)}</td>
                   <td className="px-4 py-3">
                     <select
@@ -304,5 +306,27 @@ export function AgendamentosView({ agendamentos, onChange }: AgendamentosViewPro
         )}
       </div>
     </div>
+  );
+}
+
+/** Observações do agendamento. Call marcada à mão no CRM (v86) aparece como "📞 Call online" com o link clicável. */
+function ObservacoesAgendamento({ texto }: { texto: string }) {
+  if (!texto) return <>—</>;
+  if (!texto.includes('[Call online marcada no CRM]')) return <>{texto}</>;
+  const link = texto.match(/Link da call:\s*(https?:\/\/\S+)/i)?.[1];
+  const resto = texto
+    .split('\n')
+    .filter((linha) => !linha.startsWith('[Call online marcada no CRM]') && !linha.startsWith('Link da call:'))
+    .join(' ');
+  return (
+    <>
+      <span className="font-semibold text-navy-800">📞 Call online (marcada no CRM)</span>
+      {link && (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="block truncate font-semibold text-accent-700 hover:underline">
+          {link}
+        </a>
+      )}
+      {resto && <span className="block">{resto}</span>}
+    </>
   );
 }

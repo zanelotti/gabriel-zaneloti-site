@@ -21,7 +21,7 @@ import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
 import { citouHonorarios, MOTIVOS_PERDA, movidoAMao, podeMover, podeMudarCard } from '../src/funil.js';
-import { descreverQuando, lembreteDevido, MAX_FOLLOWUPS, montarFollowup, segurarAteOInicio, montarMensagemConsultoria, proximoFollowup } from '../src/acompanhamento.js';
+import { callManual, descreverQuando, lembreteDevido, MAX_FOLLOWUPS, montarFollowup, segurarAteOInicio, montarMensagemConsultoria, proximoFollowup } from '../src/acompanhamento.js';
 import { detectarOrigemSite, ehLeadExterno, montarBoasVindas, ORIGENS, origemDoLead, roteiroDaOrigem } from '../src/origem.js';
 import { mensagensDoParceiro, mensagemParaCliente } from '../src/parceiros.js';
 import { gerarPdfSimulacao, LINK_SITE_PDF, mensagensDaEconomia, nomeArquivoPdf, simulacaoDoLead } from '../src/pdf-simulacao.js';
@@ -2183,6 +2183,32 @@ await teste('lembretes: 24h e 1h antes saem uma vez só; pós-consultoria e "nã
   assert.match(ultimo(), /novo horário/);
   assert.equal(ctx.wa.enviados.length - antes, 4);
   assert.ok(Object.keys(ctx.store.estados).some((k) => k.startsWith('lembrete:ag1:24h')), 'registrou antes de enviar');
+});
+
+await teste('call online marcada à mão no CRM: confirmação na hora com o link, lembretes com o link, uma vez só', async () => {
+  const ctx = montar();
+  const l = lead();
+  await abrir(ctx, l);
+  const obs = '[Call online marcada no CRM] [Avisar o cliente]\nLink da call: https://meet.google.com/abc-defg-hij';
+  assert.deepEqual(callManual(obs), { link: 'https://meet.google.com/abc-defg-hij', avisar: true });
+  assert.equal(callManual('Sobre a obra: casa'), null, 'agendamento do site');
+  assert.deepEqual(callManual('[Call online marcada no CRM]'), { link: '', avisar: false });
+  const ultimo = () => ctx.wa.enviados[ctx.wa.enviados.length - 1].texto;
+  const semana = { id: 'm1', nome: 'Maria', whatsapp: '11912345678', inicio: new Date(AGORA.getTime() + 5 * 86400000).toISOString(), fim: new Date(AGORA.getTime() + 5 * 86400000 + 1800000).toISOString(), status: 'agendado', created_at: horasAtras(0.1), observacoes: obs };
+  ctx.store.agendamentos = [semana];
+  assert.equal(await ctx.bot.processarConsultorias({ agora: AGORA }), 1);
+  assert.match(ultimo(), /Deixei marcada a sua call online com o Gabriel quinta-feira, 29\/10, às 12h/);
+  assert.match(ultimo(), /https:\/\/meet\.google\.com\/abc-defg-hij/);
+  assert.equal(validarSaida(ultimo(), l).ok, true);
+  assert.equal(await ctx.bot.processarConsultorias({ agora: AGORA }), 0, 'não repete');
+  ctx.store.agendamentos = [{ ...semana, id: 'm2', observacoes: '[Call online marcada no CRM]' }];
+  assert.equal(await ctx.bot.processarConsultorias({ agora: AGORA }), 0, 'sem "avisar o cliente" não manda a confirmação');
+  ctx.store.agendamentos = [{ ...semana, id: 'm3', created_at: horasAtras(72), inicio: new Date(AGORA.getTime() + 20 * 3600000).toISOString(), fim: new Date(AGORA.getTime() + 20.5 * 3600000).toISOString() }];
+  assert.equal(await ctx.bot.processarConsultorias({ agora: AGORA }), 1);
+  assert.match(ultimo(), /lembrar da sua call online com o Gabriel amanhã às 8h.*meet\.google/);
+  ctx.store.agendamentos = [{ ...semana, id: 'm4', observacoes: '[Call online marcada no CRM] [Avisar o cliente]', created_at: horasAtras(72), inicio: new Date(AGORA.getTime() + 3600000).toISOString(), fim: new Date(AGORA.getTime() + 5400000).toISOString() }];
+  assert.equal(await ctx.bot.processarConsultorias({ agora: AGORA }), 1);
+  assert.match(ultimo(), /Daqui a pouco, às 13h, é a sua call online com o Gabriel\. No horário, o Gabriel te chama por aqui\./);
 });
 
 await teste('lembretes não vão para quem o bot não conhece, conversa parada, noite, desligado ou cancelado', async () => {

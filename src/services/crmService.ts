@@ -392,6 +392,48 @@ export const crmAgendamentoService = {
     if (error) throw error;
   },
 
+  /**
+   * Call online marcada à mão pelo Gabriel no card do lead (v86). Vai pela função /api/agendar-manual, que grava na
+   * agenda, cria o evento no Google Agenda e manda os e-mails. A Lia confirma no WhatsApp e lembra 24h e 1h antes.
+   */
+  async agendarCallManual(dados: {
+    nome: string;
+    whatsapp: string;
+    inicio: string;
+    duracao: number;
+    link?: string;
+    email?: string;
+    avisarCliente: boolean;
+  }): Promise<{ inicio: string; calendarOk: boolean; emailCliente: string | null }> {
+    const session = await crmAuth.getSession();
+    if (!session) throw new Error('Sua sessão expirou. Entre de novo no CRM.');
+    const resposta = await fetch('/api/agendar-manual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify(dados),
+    });
+    const json = (await resposta.json().catch(() => ({}))) as {
+      ok?: boolean;
+      reason?: string;
+      inicio?: string;
+      calendar?: { ok?: boolean };
+      email?: { cliente?: string };
+    };
+    if (!resposta.ok || !json.ok) {
+      const motivos: Record<string, string> = {
+        nao_logado: 'Sua sessão expirou. Entre de novo no CRM.',
+        slot_taken: 'Já existe outro agendamento exatamente neste horário.',
+        invalid_whatsapp: 'O WhatsApp do lead está incompleto (precisa de DDD + número).',
+        invalid_email: 'O e-mail está incorreto.',
+        invalid_link: 'O link da reunião precisa começar com https://',
+        invalid_inicio: 'Escolha uma data e hora a partir de agora.',
+        invalid_nome: 'O lead precisa ter nome.',
+      };
+      throw new Error(motivos[json.reason ?? ''] ?? 'Não consegui marcar a call. Tente de novo em instantes.');
+    }
+    return { inicio: json.inicio ?? dados.inicio, calendarOk: Boolean(json.calendar?.ok), emailCliente: json.email?.cliente ?? null };
+  },
+
   /** Remove um agendamento (ex: teste, duplicado, spam). */
   async deleteAgendamento(id: string): Promise<void> {
     const client = requireClient();

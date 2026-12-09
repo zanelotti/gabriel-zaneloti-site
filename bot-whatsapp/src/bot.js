@@ -10,7 +10,7 @@
  *      Claude e envia. O Claude pode agendar a consultoria, passar para o Gabriel ou encerrar.
  *   4. Se o Gabriel responder à mão numa conversa, o bot se cala nela.
  */
-import { COLUNAS_COM_ACOMPANHAMENTO, horaDeBrasilia, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgChecarNumero, msgReativacao, MARCA_REATIVACAO, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
+import { COLUNAS_COM_ACOMPANHAMENTO, horaDeBrasilia, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgChecarNumero, msgReativacao, MARCA_REATIVACAO, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, callManual, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
 import { citouNumerosDoCalculo, dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
@@ -684,7 +684,8 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     const lista = await store.agendamentosRecentes();
     let enviados = 0;
     for (const a of lista) {
-      const devidos = lembreteDevido({ status: a.status, inicio: a.inicio, fim: a.fim, criadoEm: a.created_at, agora: agora.getTime() });
+      const call = callManual(a.observacoes);
+      const devidos = lembreteDevido({ status: a.status, inicio: a.inicio, fim: a.fim, criadoEm: a.created_at, agora: agora.getTime(), call });
       if (!devidos.length) continue;
       const telefone = normalizarTelefoneBR(a.whatsapp);
       if (!telefone) continue;
@@ -707,7 +708,7 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
           log.warn(`[bot] não consegui registrar o lembrete: ${e.message}`);
           continue;
         }
-        const texto = montarMensagemConsultoria({ tipo, lead, inicio: a.inicio, nomeContato: conversa.nome_contato || '', agora });
+        const texto = montarMensagemConsultoria({ tipo, lead, inicio: a.inicio, nomeContato: conversa.nome_contato || '', agora, call });
         const v = validarSaida(texto, lead || {});
         if (!v.ok) {
           log.error(`[bot] lembrete bloqueado (${v.motivo})`);

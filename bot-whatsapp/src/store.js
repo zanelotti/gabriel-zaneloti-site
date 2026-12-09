@@ -369,12 +369,13 @@ export function criarStore({ url, key }) {
     async agendamentosRecentes() {
       const desde = new Date(Date.now() - 3 * 86400000).toISOString();
       const ate = new Date(Date.now() + 2 * 86400000).toISOString();
-      return (
-        checar(
-          await db.from('agendamentos').select('id,nome,whatsapp,inicio,fim,status,created_at').gte('inicio', desde).lte('inicio', ate).limit(200),
-          'agendamentos'
-        ) || []
-      );
+      const campos = 'id,nome,whatsapp,inicio,fim,status,created_at,observacoes';
+      const perto = checar(await db.from('agendamentos').select(campos).gte('inicio', desde).lte('inicio', ate).limit(200), 'agendamentos') || [];
+      // Marcados nas últimas 24h (ex.: call online marcada à mão no CRM para daqui a uma semana): a confirmação sai na hora.
+      const criadoDesde = new Date(Date.now() - 86400000).toISOString();
+      const novos = checar(await db.from('agendamentos').select(campos).gte('created_at', criadoDesde).limit(200), 'agendamentos') || [];
+      const vistos = new Set(perto.map(a => a.id));
+      return [...perto, ...novos.filter(a => !vistos.has(a.id))];
     },
 
     /**

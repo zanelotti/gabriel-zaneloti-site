@@ -263,11 +263,36 @@ export function descreverQuando(inicio, agora = new Date()) {
 
 const DADOS_CONTRATO_PF = 'nome completo, CPF, endereço e e-mail';
 
+/** Marcas que o CRM grava nas observações do agendamento quando o Gabriel marca a call à mão (api/agendar-manual.js). */
+export const MARCA_CALL_MANUAL = '[Call online marcada no CRM]';
+export const MARCA_AVISAR_CLIENTE = '[Avisar o cliente]';
+
+/** Dados da call marcada à mão no CRM, lidos das observações do agendamento. null = agendamento do site. */
+export function callManual(observacoes) {
+  const texto = String(observacoes || '');
+  if (!texto.includes(MARCA_CALL_MANUAL)) return null;
+  const link = texto.match(/Link da call:\s*(https?:\/\/\S+)/i)?.[1] || '';
+  return { link, avisar: texto.includes(MARCA_AVISAR_CLIENTE) };
+}
+
 /**
- * @param {'24h'|'1h'|'pos'|'faltou'} tipo
+ * @param {'marcada'|'24h'|'1h'|'pos'|'faltou'} tipo
+ * @param {{link?: string}|null} [call] call online marcada à mão no CRM (muda o texto e leva o link)
  */
-export function montarMensagemConsultoria({ tipo, lead, inicio, nomeContato = '', agora = new Date() }) {
+export function montarMensagemConsultoria({ tipo, lead, inicio, nomeContato = '', agora = new Date(), call = null }) {
   const oi = saudacao(nomeDe(lead, nomeContato));
+  if (call) {
+    const comoEntrar = call.link ? ` O link para entrar é este: ${call.link}` : ' No horário, o Gabriel te chama por aqui.';
+    if (tipo === 'marcada') {
+      return `${oi} Deixei marcada a sua call online com o Gabriel ${descreverQuando(inicio, agora)} (horário de Brasília).${comoEntrar} Se tiver qualquer imprevisto, me avisa por aqui que eu remarco.`;
+    }
+    if (tipo === '24h') {
+      return `${oi} Passando para lembrar da sua call online com o Gabriel ${descreverQuando(inicio, agora)} (horário de Brasília).${comoEntrar} Se tiver qualquer imprevisto, me avisa por aqui que eu remarco.`;
+    }
+    if (tipo === '1h') {
+      return `${oi} Daqui a pouco, às ${horaCurta(new Date(inicio))}, é a sua call online com o Gabriel.${comoEntrar}`;
+    }
+  }
   if (tipo === '24h') {
     return `${oi} Passando para lembrar da nossa consultoria gratuita ${descreverQuando(inicio, agora)} (horário de Brasília). Se puder, deixe à mão o alvará, o projeto e o habite-se, se já tiver: ajuda a gente a avançar mais rápido. Se tiver qualquer imprevisto, me avisa por aqui que eu remarco.`;
   }
@@ -287,13 +312,15 @@ export function montarMensagemConsultoria({ tipo, lead, inicio, nomeContato = ''
  * Qual mensagem da consultoria está na hora de sair para este agendamento? (null = nenhuma)
  * Cada tipo sai no máximo uma vez (o chamador guarda o que já foi enviado).
  */
-export function lembreteDevido({ status, inicio, fim, criadoEm, agora = Date.now() }) {
+export function lembreteDevido({ status, inicio, fim, criadoEm, agora = Date.now(), call = null }) {
   const ini = new Date(inicio).getTime();
   const fi = new Date(fim).getTime();
   if (!Number.isFinite(ini) || !Number.isFinite(fi)) return [];
   const devidos = [];
   if (status === 'agendado') {
     const falta = ini - agora;
+    // Call marcada à mão no CRM com "avisar o cliente": a Lia manda a confirmação uma vez (até 24h depois de marcada).
+    if (call?.avisar && falta > 5 * 60 * 1000 && agora - new Date(criadoEm).getTime() <= 24 * HORA) devidos.push('marcada');
     const recente = agora - new Date(criadoEm).getTime() < 12 * HORA; // acabou de marcar: a confirmação já serve
     if (falta > 3 * HORA && falta <= 24 * HORA && !recente) devidos.push('24h');
     if (falta > 5 * 60 * 1000 && falta <= 75 * 60 * 1000) devidos.push('1h');
