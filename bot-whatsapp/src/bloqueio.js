@@ -36,6 +36,25 @@ export function pareceBloqueado({ mensagens, entregues, monitorDesde, agora = Da
   return agora - Date.parse(vigiadas[0].criado_em) >= ESPERA_UMA_VIGIADA_MS;
 }
 
+/**
+ * v84 (kit do curso, "nem visualizou"): as mensagens depois da última do cliente estão com um tique só há 24h ou mais
+ * (e ainda não é o caso de Perdido)? Aí a Lia pergunta, uma vez, se aquele é o melhor número.
+ */
+export function precisaChecarNumero({ mensagens, entregues, monitorDesde, agora = Date.now() }) {
+  let ultimaDoCliente = -1;
+  mensagens.forEach((m, i) => {
+    if (m.direcao === 'lead') ultimaDoCliente = i;
+  });
+  const nossas = mensagens
+    .slice(ultimaDoCliente + 1)
+    .filter((m) => (m.direcao === 'bot' || m.direcao === 'humano') && m.wa_id && !String(m.wa_id).startsWith('teste-'));
+  if (!nossas.length || nossas.some((m) => entregues.has(m.wa_id))) return false;
+  const vigiadas = nossas.filter((m) => Date.parse(m.criado_em) >= monitorDesde);
+  if (!vigiadas.length) return false;
+  if (agora - Date.parse(vigiadas[0].criado_em) < 24 * HORA) return false;
+  return !pareceBloqueado({ mensagens, entregues, monitorDesde, agora });
+}
+
 /** Guarda quais mensagens chegaram (dois tiques), no bot_estado, para sobreviver a religamentos. */
 export function criarEntregas({ store, log = console }) {
   let ids = new Set();
@@ -82,7 +101,7 @@ export function criarEntregas({ store, log = console }) {
 }
 
 /** Roda de hora em hora: procura quem bloqueou e move o card para Perdido. */
-export async function verificarBloqueios({ store, entregas, log = console, agora = Date.now() }) {
+export async function verificarBloqueios({ store, entregas, log = console, agora = Date.now(), checarNumero = null }) {
   // Trava de segurança: se nenhuma mensagem chegou a ninguém nas últimas 24h, a contagem de tiques pode estar falhando. Não mexe em nada.
   if (agora - entregas.ultimaEntrega() > 24 * HORA) return [];
   const bloqueados = [];
@@ -92,7 +111,10 @@ export async function verificarBloqueios({ store, entregas, log = console, agora
       const lead = await store.leadPorId(c.lead_id);
       if (!lead || ['fechado', 'perdido'].includes(lead.status)) continue;
       const mensagens = await store.mensagensComId(c.id, 30);
-      if (!pareceBloqueado({ mensagens, entregues: entregas.ids(), monitorDesde: entregas.monitorDesde(), agora })) continue;
+      if (!pareceBloqueado({ mensagens, entregues: entregas.ids(), monitorDesde: entregas.monitorDesde(), agora })) {
+        if (checarNumero && precisaChecarNumero({ mensagens, entregues: entregas.ids(), monitorDesde: entregas.monitorDesde(), agora })) await checarNumero(c, lead);
+        continue;
+      }
       const nossas = mensagens.filter((m) => m.direcao !== 'lead' && m.wa_id);
       const desde = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }).format(
         new Date(nossas.length ? nossas[nossas.length - 1].criado_em : agora)

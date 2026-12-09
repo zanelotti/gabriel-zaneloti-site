@@ -326,6 +326,17 @@ export function criarStore({ url, key }) {
 
     // ----------------------------------------------------------------------- acompanhamento e lembretes
     /** Conversas ativas dos últimos 75 dias que ainda podem receber acompanhamento (a regra fina fica no bot). */
+    /** v84: cards em Perdido criados há mais de `dias` dias (candidatos à mensagem de reativação). */
+    async leadsPerdidosAntigos(dias = 180) {
+      const ate = new Date(Date.now() - dias * 86400000).toISOString();
+      return (
+        checar(
+          await db.from('leads').select('id,nome,status,motivo_perda,notas,responsavel,created_at').eq('status', 'perdido').lt('created_at', ate).order('created_at', { ascending: false }).limit(500),
+          'leads perdidos antigos'
+        ) || []
+      );
+    },
+
     /** v81: clientes com o card em Fechado (para o pedido de indicação). */
     async leadsFechados() {
       return checar(await db.from('leads').select('id,nome,status,responsavel,whatsapp').eq('status', 'fechado').limit(2000), 'leads fechados') || [];

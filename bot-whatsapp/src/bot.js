@@ -10,7 +10,7 @@
  *      Claude e envia. O Claude pode agendar a consultoria, passar para o Gabriel ou encerrar.
  *   4. Se o Gabriel responder à mão numa conversa, o bot se cala nela.
  */
-import { COLUNAS_COM_ACOMPANHAMENTO, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
+import { COLUNAS_COM_ACOMPANHAMENTO, horaDeBrasilia, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgChecarNumero, msgReativacao, MARCA_REATIVACAO, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
 import { citouNumerosDoCalculo, dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
@@ -466,7 +466,7 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       else if (NIVEIS_DESISTIU.includes(nivel)) texto = msgDesistiuCurta({ lead, nomeContato: c.nome_contato || '' });
       // v77: 1º lembrete de quem já viu os valores e ainda não viu o preço = economia em reais (mensagem pronta, sem gastar crédito).
       else if (nivel === 1 && economiaApresentada && !quente) texto = pronto();
-      else if (quente && (nivel === 1 || nivel === 2)) texto = pronto();
+      else if (quente && (nivel === 1 || nivel === 2 || nivel === 4)) texto = pronto();
       // v82: "vou pensar" sem dia marcado: no dia seguinte, "Conseguiu pensar? Qual ponto mais te deixou em dúvida?".
       else if (nivel === 1 && REGEX_VOU_PENSAR.test([...historico].reverse().find((m) => m.direcao === 'lead')?.texto || '')) texto = msgVouPensar({ lead, nomeContato: c.nome_contato || '' });
       else {
@@ -505,6 +505,88 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       }
     }
     return enviados;
+  }
+
+  /**
+   * v84 (kit do curso, "nem visualizou"): chamada por verificarBloqueios quando as mensagens estão com um tique só há 24h.
+   * Pergunta UMA vez por conversa se aquele é o melhor número. Se ela não chegar também, a v75 põe o card em Perdido depois.
+   */
+  async function checarNumero(c, lead, { agora = new Date() } = {}) {
+    if (parado() || !wa.conectado() || !dentroDaJanelaAutomatica(agora) || foraDaListaTeste(c.telefone)) return false;
+    if ((c.observacao || '').startsWith(MARCA_ESPERA) || emAndamento.has(c.id) || timers.has(c.id)) return false;
+    let feitos;
+    try {
+      feitos = new Set(JSON.parse((await store.lerEstado('checagem_numero')) || '[]'));
+    } catch {
+      feitos = new Set();
+    }
+    if (feitos.has(c.id)) return false;
+    if (!(await abaixoDoTeto())) return false;
+    feitos.add(c.id);
+    await store.gravarEstado('checagem_numero', JSON.stringify([...feitos].slice(-3000)));
+    const texto = msgChecarNumero({ lead, nomeContato: c.nome_contato || '' });
+    if (!validarSaida(texto, lead).ok) return false;
+    try {
+      await enviar(c, texto);
+      log.info(`[bot] mensagens sem chegar há 24h: perguntei se é o melhor número (${lead.nome || lead.id}).`);
+      return true;
+    } catch (e) {
+      log.warn(`[bot] falha ao perguntar o número: ${e.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * v84 (kit do curso, reativação): card em Perdido há mais de 6 meses (criado há mais de 180 dias e conversa parada há mais de 180 dias)
+   * recebe UMA mensagem: "você ainda quer regularizar ou posso arquivar?". Fora: quem pediu para parar, quem bloqueou, sem WhatsApp.
+   * Poucas por dia (3) e espalhadas (2h entre uma e outra), das 9h às 18h. Se responder, a conversa segue normal e o card volta para Contatado.
+   */
+  async function processarReativacoes({ agora = new Date() } = {}) {
+    if (config.followupAtivo === false || config.reativacaoAtiva === false || parado() || !wa.conectado() || typeof store.leadsPerdidosAntigos !== 'function') return 0;
+    const minutos = horaDeBrasilia(agora);
+    if (minutos < 9 * 60 || minutos >= 18 * 60) return 0;
+    let estado;
+    try {
+      estado = JSON.parse((await store.lerEstado('reativacao')) || 'null') || {};
+    } catch {
+      estado = {};
+    }
+    const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(agora);
+    const doDia = estado.dia === hoje ? Number(estado.n) || 0 : 0;
+    if (doDia >= 3 || agora.getTime() - (Number(estado.ultimo) || 0) < 2 * 3600 * 1000) return 0;
+    const feitos = new Set(estado.feitos || []);
+    const seisMeses = 180 * 86400000;
+    for (const lead of await store.leadsPerdidosAntigos(180)) {
+      if (feitos.has(lead.id)) continue;
+      if (lead.motivo_perda === 'pediu_para_parar' || /bloque|PARAR|não quer|engano/i.test(lead.notas || '')) {
+        feitos.add(lead.id);
+        continue;
+      }
+      const c = await store.conversaPorLead(lead.id);
+      if (!c || !c.jid || c.estado === 'optout' || c.estado === 'humano' || /bloque|inválido|não está no WhatsApp|duplicad/i.test(c.observacao || '') || foraDaListaTeste(c.telefone)) {
+        feitos.add(lead.id);
+        continue;
+      }
+      const ultima = (await store.historico(c.id, 1))[0];
+      if (!ultima || agora.getTime() - Date.parse(ultima.criado_em) < seisMeses) continue;
+      if (!(await abaixoDoTeto())) break;
+      feitos.add(lead.id);
+      const texto = msgReativacao({ lead, nomeContato: c.nome_contato || '' });
+      if (!validarSaida(texto, lead).ok) continue;
+      await store.gravarEstado('reativacao', JSON.stringify({ dia: hoje, n: doDia + 1, ultimo: agora.getTime(), feitos: [...feitos].slice(-5000) }));
+      try {
+        await store.setEstado(c.id, 'ativa', `${MARCA_REATIVACAO}${hoje}`);
+        await enviar(c, texto);
+        await store.atualizarLead(lead.id, { nota: 'A Lia mandou a mensagem de reativação (Perdido há mais de 6 meses).' });
+        log.info(`[bot] reativação enviada para ${lead.nome || lead.id}`);
+        return 1;
+      } catch (e) {
+        log.warn(`[bot] falha na reativação: ${e.message}`);
+        return 0;
+      }
+    }
+    await store.gravarEstado('reativacao', JSON.stringify({ dia: estado.dia === hoje ? hoje : estado.dia, n: doDia, ultimo: estado.ultimo || 0, feitos: [...feitos].slice(-5000) }));
+    return 0;
   }
 
   /**
@@ -918,6 +1000,18 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
 
     const lead = await store.leadPorId(conversa.lead_id);
     const historico = await store.historico(conversa.id);
+
+    // v84: respondeu à mensagem de reativação (estava em Perdido): o card volta para Contatado e o Gabriel fica sabendo.
+    if (lead?.status === 'perdido' && String(conversa.observacao || '').startsWith(MARCA_REATIVACAO) && !(tipo === 'texto' && pediuParar(audio ? texto : conteudo))) {
+      try {
+        await store.setEstado(conversa.id, 'ativa', null);
+        await store.atualizarLead(conversa.lead_id, { status: 'contatado', regredirDe: 'perdido', nota: 'Respondeu à mensagem de reativação: card voltou para Contatado.' });
+        lead.status = 'contatado';
+        await notificar.avisar({ tipo: 'Cliente antigo respondeu', lead, telefone: conversa.telefone, motivo: `Estava em Perdido e respondeu à mensagem de reativação: "${String(conteudo || '').slice(0, 200)}". A Lia continua a conversa.` });
+      } catch (e) {
+        log.warn(`[bot] não consegui reabrir o card reativado: ${e.message}`);
+      }
+    }
 
     // O lead respondeu: se o card estava em "Sem resposta", volta para "Contatado".
     if (lead?.status === 'sem_resposta') {
@@ -1386,5 +1480,5 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     timers.clear();
   }
 
-  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarIndicacoes, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
+  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarIndicacoes, processarReativacoes, checarNumero, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
 }

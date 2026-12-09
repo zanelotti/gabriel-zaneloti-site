@@ -27,13 +27,13 @@ export const REGEX_ECONOMIA_A_MAIS =
 
 const PROIBIDAS = [
   // O Gabriel é SEMPRE "Gabriel" (pedido dele, 26/11). Nunca só o sobrenome. "Gabriel Zaneloti" junto pode.
-  [/(?<!gabriel\s{1,3})\bzan+el+ot+i\b/i, 'o sobrenome "Zaneloti" sozinho (chame-o sempre de "Gabriel"; para não repetir o nome, use "ele" ou "nós")'],
+  [/(?<!gabriel\s{1,3})(?<!@)\bzan+el+ot+i\b(?!\.inss)/i, 'o sobrenome "Zaneloti" sozinho (chame-o sempre de "Gabriel"; para não repetir o nome, use "ele" ou "nós")'],
   // Nunca pede para o cliente confirmar dados que ele já mandou (pedido do Gabriel, 29/11).
   [/\bs[oó]\s+(?:pra|para)\s+confirmar\b|\bme\s+confirm[ae]\b|\bconfirm[ae]\s+(?:pra|para)\s+mim\b|\b(?:pode|poderia|consegue)\s+(?:me\s+)?confirmar\b|\bconfirm\w*\s+(?:a|o|os|as|esses?|essas?|seus?|suas?)\s+(?:dados|metragem|[aá]rea|prazo|datas?|informa[cç]|m[eê]s)|\best[aá]\s+(?:tudo\s+)?certo\s*\?|(?:^|[\s,])[eé]\s+isso\s+mesmo\s*\?/i, 'pedido para a pessoa confirmar dados (nunca peça confirmação do que ela já informou ou do que está nos DADOS: use direto)'],
   // Gabriel (26/11 e 07/12): a palavra "análise" passa a ideia de que o valor ainda não é certo.
   [/\ban[aá]lis[ea]s?\b|\banalis(?:ar|ando|ado|ada|amos|a)\b/i, 'a palavra "análise"/"analisar" (fale em "levantamento", "conferência" ou diga direto o que o Gabriel faz)'],
   // v81 (curso Máquina de Vendas, Gabriel 09/12): palavras que enfraquecem a venda.
-  [/\bdescontos?\b(?![^.!?\n]{0,20}\b(?:inss|da obra|na obra|no inss)\b)/i, 'a palavra "desconto" (nunca fale de desconto no honorário)'],
+  [/\bdescontos?\b(?!\s+eu\s+n[aã]o\s+dou)(?![^.!?\n]{0,20}\b(?:inss|da obra|na obra|no inss)\b)/i, 'a palavra "desconto" (nunca fale de desconto no honorário)'],
   [/\bpre[cç]o cheio\b/i, '"preço cheio"'],
   [/\bpacotes?\b/i, 'a palavra "pacote"'],
   [/\bcusto\b[^.!?\n]{0,30}\b(?:servi[cç]o|honor[aá]rio|contrat\w*|regulariza\w*|para voc[eê]|pra voc[eê])\b|\b(?:o|seu|esse|este|nosso)\s+custo\s+(?:[eé]|fica|seria|total)\b|\bcusto\s+(?:do|de)\s+(?:servi[cç]o|honor\w*|investimento|gabriel)\b/i, 'a palavra "custo" para o serviço (diga "investimento")'],

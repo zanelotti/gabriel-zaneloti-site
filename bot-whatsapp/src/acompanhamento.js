@@ -83,6 +83,9 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
         return `${oi} Te mandei os valores e imagino que algo tenha pesado. Foi o valor, o momento ou ficou alguma dúvida?`;
       case 2:
         return MSG_LIGACAO(oi);
+      // v85 (Modo Hard, Gabriel 09/12): silêncio depois do honorário.
+      case 4:
+        return `${oi} O mais caro aqui não é o valor, é continuar sem regularizar o INSS da sua obra. Seguimos?`;
       case 3:
         return `${oi} Quer que eu já te mande a lista de dados do contrato, só para você ter em mãos quando decidir?`;
       case 4:
@@ -113,6 +116,17 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
       return `${oi} Para eu não te incomodar à toa: regularizar o INSS da sua obra ainda está nos seus planos, ou já não faz sentido para você?`;
   }
 }
+
+/** v84 (kit do curso): mensagens com um tique só há 24h. Pergunta uma vez se o número está certo, antes do Perdido. */
+export function msgChecarNumero({ lead, nomeContato = '' }) {
+  return `${saudacao(nomeDe(lead, nomeContato))} Te mandei uma mensagem aqui, mas pode ser que não tenha chegado. Este é o melhor número para falar com você?`;
+}
+
+/** v84 (kit do curso, reativação): cliente em Perdido há mais de 6 meses recebe UMA mensagem. */
+export function msgReativacao({ lead, nomeContato = '' }) {
+  return `${saudacao(nomeDe(lead, nomeContato))} Estou organizando os contatos por aqui. Você ainda quer regularizar o INSS da sua obra ou posso arquivar?`;
+}
+export const MARCA_REATIVACAO = 'REATIVACAO: ';
 
 /** v81: oferta da ligação do Gabriel (cliente quente travado). Ele liga a qualquer hora, assim que vê o aviso. */
 export const MSG_LIGACAO = (oi) => `${oi} Quer que o Gabriel te ligue rapidinho para tirar suas dúvidas?`;

@@ -146,7 +146,7 @@ async function principal() {
   // v75: guarda os tiques a cada minuto e, de hora em hora, procura quem bloqueou a Lia (2 dias com um tique só): card vai para Perdido.
   setInterval(() => entregas.salvar(), 60 * 1000);
   setInterval(() => {
-    if (!controle.parado()) verificarBloqueios({ store, entregas, log }).catch((e) => log.warn(`[bloqueio] ${e.message}`));
+    if (!controle.parado()) verificarBloqueios({ store, entregas, log, checarNumero: bot.checarNumero }).catch((e) => log.warn(`[bloqueio] ${e.message}`));
   }, 60 * 60 * 1000);
   // v69: vigia da conexão. Desconectado há mais de 3 min (sem ser "deslogado"): a Lia sai e o systemd religa (não pede QR).
   // Fora do ar há mais de 10 min (contando os religamentos): e-mail para o Gabriel.
@@ -191,6 +191,7 @@ async function principal() {
     bot.marcarSemResposta(24).catch((e) => log.warn(`[funil] ${e.message}`));
     bot.processarFollowups().catch((e) => log.warn(`[acompanhamento] ${e.message}`));
     bot.processarIndicacoes().catch((e) => log.warn(`[indicacao] ${e.message}`));
+    bot.processarReativacoes().catch((e) => log.warn(`[reativacao] ${e.message}`));
     bot.retomarPendentes({ minimoMs: 3 * 60 * 1000, motivo: '(rede de segurança)' }).catch((e) => log.warn(`[bot] ${e.message}`));
   }, 10 * 60 * 1000);
   // Lembretes da consultoria (24h e 1h antes), pós-consultoria e remarcação de quem faltou.

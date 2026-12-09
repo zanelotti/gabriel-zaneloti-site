@@ -4103,4 +4103,96 @@ await teste('v82: lembrete escrito pela Lia recebe os casos reais e a regra de t
   assert.match(chamadas[0].system, /CASOS REAIS[\s\S]*MAIS PARECIDO/);
 });
 
+console.log('\nv84: mais roteiros do curso');
+
+await teste('v84: prompt traz "oi" sozinho, golpe com site e Instagram, marido/sócio, isolar objeção, 0 a 10 e contador/mais barato', () => {
+  const s = montarSistema(lead(), config);
+  assert.match(s, /Que bom que você chamou! Me conta: o que você está procurando hoje\?/);
+  assert.match(s, /Você tem toda razão de desconfiar, tem muito golpe por aí\./);
+  assert.match(s, /gabrielzaneloti\.com\.br e o Instagram @zaneloti\.inss/);
+  assert.match(s, /aqui você não precisa passar nenhum dado antes de conferir/);
+  assert.match(s, /Da sua parte, já faz sentido seguir\?/);
+  assert.match(s, /Vocês conseguem conversar hoje à noite ou amanhã\?/);
+  assert.match(s, /Fora o valor, tem mais alguma coisa que te impede de seguir\?/);
+  assert.match(s, /De 0 a 10, quanto você está perto de decidir\?/);
+  assert.match(s, /O que exatamente está incluso no dele\?/);
+  assert.match(s, /Se o valor fosse igual, com quem você fecharia\?/);
+  assert.equal(validarSaida('Pode conferir no Instagram @zaneloti.inss e no site gabrielzaneloti.com.br.', lead()).ok, true);
+  assert.equal(validarSaida('Fale com o Zaneloti.', lead()).ok, false);
+});
+
+await teste('v84: um tique há 24h: pergunta UMA vez se é o melhor número; com 48h a v75 continua indo para Perdido', async () => {
+  const { precisaChecarNumero, verificarBloqueios } = await import('../src/bloqueio.js');
+  const H = 3600 * 1000;
+  const agora = Date.parse('2026-10-24T15:00:00Z');
+  const em = (h) => new Date(agora - h * H).toISOString();
+  const msgs = [{ direcao: 'lead', wa_id: 'L', criado_em: em(60) }, { direcao: 'bot', wa_id: 'A', criado_em: em(26) }];
+  const desde = agora - 100 * H;
+  assert.equal(precisaChecarNumero({ mensagens: msgs, entregues: new Set(), monitorDesde: desde, agora }), true);
+  assert.equal(precisaChecarNumero({ mensagens: msgs, entregues: new Set(['A']), monitorDesde: desde, agora }), false, 'chegou');
+  assert.equal(precisaChecarNumero({ mensagens: msgs, entregues: new Set(), monitorDesde: desde, agora: agora - 5 * H }), false, 'menos de 24h');
+  const ctx = montar();
+  const l = lead();
+  const c = await abrir(ctx, l);
+  ctx.store.leads.get(l.id).status = 'contatado';
+  ctx.store.conversasAtivas = async () => ctx.store.conversas.filter((x) => x.estado === 'ativa');
+  ctx.store.mensagensComId = async () => msgs;
+  const entregas = { ultimaEntrega: () => agora, ids: () => new Set(), monitorDesde: () => desde };
+  const antes = ctx.wa.enviados.length;
+  const checar = (conv, lead) => ctx.bot.checarNumero(conv, lead, { agora: new Date(agora) });
+  await verificarBloqueios({ store: ctx.store, entregas, log: silencioso, agora, checarNumero: checar });
+  assert.equal(ctx.wa.enviados.length, antes + 1);
+  assert.match(ctx.wa.enviados.at(-1).texto, /Te mandei uma mensagem aqui, mas pode ser que não tenha chegado\. Este é o melhor número para falar com você\?$/);
+  await verificarBloqueios({ store: ctx.store, entregas, log: silencioso, agora, checarNumero: checar });
+  assert.equal(ctx.wa.enviados.length, antes + 1, 'uma vez só');
+  assert.notEqual(ctx.store.leads.get(l.id).status, 'perdido');
+  ctx.bot.pararTimers();
+});
+
+await teste('v84: Perdido há mais de 6 meses recebe UMA reativação (3 por dia, 2h entre elas); quem pediu parar ou bloqueou fica de fora', async () => {
+  const ctx = montar();
+  const mk = async (id, tel, extra = {}) => {
+    const l = lead({ id, whatsapp: tel });
+    await abrir(ctx, l);
+    Object.assign(ctx.store.leads.get(id), { status: 'perdido', created_at: '2026-01-10T12:00:00Z', ...extra });
+  };
+  await mk('velho1', '11911110001');
+  await mk('velho2', '11911110002');
+  await mk('parou', '11911110003', { motivo_perda: 'pediu_para_parar' });
+  await mk('bloqueou', '11911110004', { notas: 'Parece que o cliente bloqueou a Lia.' });
+  ctx.store.mensagens.forEach((m) => (m.criado_em = '2026-01-10T12:00:00Z'));
+  ctx.store.leadsPerdidosAntigos = async () => [...ctx.store.leads.values()].filter((x) => x.status === 'perdido');
+  const agora = new Date('2026-10-26T15:00:00Z'); // segunda, 12h em Brasília
+  const antes = ctx.wa.enviados.length;
+  assert.equal(await ctx.bot.processarReativacoes({ agora }), 1);
+  assert.equal(await ctx.bot.processarReativacoes({ agora: new Date(agora.getTime() + 30 * 60000) }), 0, 'espalhadas: 2h entre uma e outra');
+  assert.equal(await ctx.bot.processarReativacoes({ agora: new Date(agora.getTime() + 2.5 * 3600000) }), 1);
+  assert.equal(await ctx.bot.processarReativacoes({ agora: new Date(agora.getTime() + 5 * 3600000) }), 0, 'os outros dois ficam de fora');
+  assert.equal(await ctx.bot.processarReativacoes({ agora: new Date('2026-10-26T23:00:00Z') }), 0, 'fora do horário');
+  const novas = ctx.wa.enviados.slice(antes);
+  assert.equal(novas.length, 2);
+  for (const m of novas) assert.match(m.texto, /Estou organizando os contatos por aqui\. Você ainda quer regularizar o INSS da sua obra ou posso arquivar\?$/);
+  // Respondeu: card volta para Contatado e o Gabriel recebe aviso.
+  const conv = ctx.store.conversas.find((x) => x.jid === novas[0].jid);
+  await ctx.bot.aoReceber({ telefone: conv.telefone, texto: 'quero sim, ainda preciso' });
+  ctx.bot.pararTimers();
+  assert.equal(ctx.store.leads.get(conv.lead_id).status, 'contatado');
+  assert.ok(ctx.avisos.some((a) => a.tipo === 'Cliente antigo respondeu'));
+});
+
+await teste('v85: Modo Hard só depois da resposta normal, uma vez; desconto com a frase pronta; 4º lembrete do cliente quente', () => {
+  const s = montarSistema(lead(), config);
+  assert.match(s, /6b\. MODO HARD/);
+  assert.match(s, /é caro, ou é que ainda não ficou claro pra você que vale a pena\?/);
+  assert.match(s, /Então o que falta pra ser um sim hoje\?/);
+  assert.match(s, /Quando foi a última vez que o 'momento certo' chegou sozinho\?/);
+  assert.doesNotMatch(s, /Em que mês/);
+  const l = lead();
+  assert.equal(validarSaida('Desconto eu não dou, porque não seria justo com quem já pagou o valor cheio. Mas posso te mostrar por que vale cada centavo. Quer ver?', l).ok, true);
+  assert.equal(validarSaida('Posso te dar um desconto.', l).ok, false);
+  const t4 = montarFollowup({ lead: lead({ status: 'proposta_enviada' }), nivel: 4, respondeuAntes: true });
+  assert.match(t4, /O mais caro aqui não é o valor, é continuar sem regularizar o INSS da sua obra\. Seguimos\?$/);
+  assert.equal(validarSaida(t4, l).ok, true);
+});
+
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);
