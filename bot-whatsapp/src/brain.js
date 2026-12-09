@@ -10,9 +10,9 @@ import { formatarTrechos } from './documentos.js';
 import { MARCA_PDF } from './pdf-simulacao.js';
 import { formatarAprendidos } from './aprendizado.js';
 import { ehLeadExterno } from './origem.js';
-import { montarSistema } from './prompt.js';
+import { formatarCasosReais, lerCasosReais, montarSistema } from './prompt.js';
 import { historicoParaAcompanhamento, instrucoesDoAcompanhamento } from './acompanhamento.js';
-import { criarChamador, mensagemDadosContrato, mensagemInvestimento, primeiroNome, primeiroNomePessoa } from './util.js';
+import { criarChamador, mensagemDadosContrato, mensagemInvestimento, prazoDoHonorario, primeiroNome, primeiroNomePessoa } from './util.js';
 
 export const FERRAMENTAS = [
   {
@@ -69,6 +69,20 @@ export const FERRAMENTAS = [
       type: 'object',
       properties: { nome: { type: 'string', description: 'Nome informado pela pessoa, só o nome (ex.: "João").' } },
       required: ['nome'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'combinar_retorno',
+    description:
+      'v81: guarda o dia que a pessoa combinou para você voltar a falar com ela ("vou pensar" e aceitou um dia, ou "mais pra frente" e respondeu quando: "semana que vem", "sexta", "dia 20", "depois do Natal"). Se ela não deu data, não use. O lembrete sai nesse dia, no lugar da régua normal. Use só depois que ela aceitou o dia ou disse o mês.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        data: { type: 'string', description: 'Dia combinado, AAAA-MM-DD (veja a DATA DE HOJE no fim das instruções).' },
+        periodo: { type: 'string', enum: ['manha', 'tarde', 'qualquer'], description: 'Período combinado, se ela disse.' },
+      },
+      required: ['data'],
       additionalProperties: false,
     },
   },
@@ -292,6 +306,22 @@ export function criarCerebro({ apiKey, modelo, config, client, conhecimento = { 
     const ferramentasApi = temBusca ? [...base, FERRAMENTA_DOCUMENTOS] : base;
     let consultas = 0;
     let system = montarSistema(lead, config, conhecimento.texto, trechos.texto, espera, nomeContato, aprendidos, parcelamentoCitado);
+    // v81: data de hoje (para combinar o dia do retorno) e prazo real do valor do honorário (1 semana desde que foi apresentado).
+    const agoraMs = Date.now();
+    const hojeTxt = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(agoraMs));
+    const hojeIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agoraMs));
+    const primeiraDoPreco = historico.find((m) => m.direcao !== 'lead' && citouHonorarios(m.texto));
+    const prazo = prazoDoHonorario(primeiraDoPreco?.criado_em || agoraMs);
+    system += `\n\n# DATA DE HOJE\n${hojeTxt} (${hojeIso}), horário de Brasília.\n\n# PRAZO DO VALOR\nO valor do honorário fica mantido até ${prazo} (1 semana desde que ${primeiraDoPreco ? 'foi apresentado' : 'for apresentado hoje'}). Use só como na regra 6.`;
+    // v82 (kit do curso, "cliente voltou"): voltou depois de 2 semanas ou mais? Acolhe sem cobrar o sumiço e retoma.
+    const iUltimaLead = historico.map((m) => m.direcao).lastIndexOf('lead');
+    if (iUltimaLead > 0) {
+      const lacuna = Date.parse(historico[iUltimaLead].criado_em) - Date.parse(historico[iUltimaLead - 1].criado_em);
+      const dias = Math.floor(lacuna / 86400000);
+      if (Number.isFinite(dias) && dias >= 14 && historico[iUltimaLead - 1].direcao !== 'lead') {
+        system += `\n\n# O CLIENTE VOLTOU DEPOIS DE ${dias} DIAS\nAcolha sem cobrar o sumiço ("Que bom falar com você de novo, sem problema pelo tempo."), responda o que ele disse e retome de onde a conversa parou com UMA pergunta (ex.: "Retomando de onde paramos: você quer seguir?"; se ele ainda não viu o honorário, retome o próximo passo da ESTRATÉGIA DE VENDA).`;
+      }
+    }
     if (pediuInvestimento) {
       system += '\n\n# AGORA (prioridade máxima)\nA pessoa pediu para ver o investimento (agora ou antes nesta conversa) e ainda não recebeu o preço. Se a última mensagem dela trouxer outra pergunta, responda-a em UMA frase curta; em seguida, nesta MESMA resposta, apresente o honorário (linha "COMO APRESENTAR O HONORÁRIO" ou "HONORÁRIO" dos DADOS DO LEAD), as formas de pagamento em meia frase e termine com a pergunta de fechamento. Não explique o serviço de novo e não repita nenhuma pergunta já feita.';
     }
@@ -400,7 +430,7 @@ export function criarCerebro({ apiKey, modelo, config, client, conhecimento = { 
       if (v.ok && pediuInvestimento && !deuPreco(texto) && !prometeDadosSemLista(texto, historico) && !jaTemListaDeDados(texto)) {
         if (jaPediuPreco) {
           log.warn('[cerebro] a pessoa pediu o investimento e o modelo não deu o preço de novo; enviando a mensagem pronta do investimento.');
-          return { mensagens: dividirMensagens(mensagemInvestimento(lead, { externo: ehLeadExterno(lead) && !lead?.responsavel })), acao, uso: consumo };
+          return { mensagens: dividirMensagens(mensagemInvestimento(lead, { externo: ehLeadExterno(lead) && !lead?.responsavel, prazo })), acao, uso: consumo };
         }
         jaPediuPreco = true;
         log.warn('[cerebro] a pessoa pediu o investimento e a resposta não trouxe o preço; pedindo outra versão.');
@@ -470,7 +500,7 @@ export function criarCerebro({ apiKey, modelo, config, client, conhecimento = { 
       const resp = await chamar({
         model: modelo,
         max_tokens: 300,
-        system: instrucoesDoAcompanhamento({ lead, nivel, nomeContato, assistente: config?.assistenteNome || 'Lia' }),
+        system: instrucoesDoAcompanhamento({ lead, nivel, nomeContato, assistente: config?.assistenteNome || 'Lia', casos: formatarCasosReais(lerCasosReais(), lead?.responsavel === 'PJ' ? null : lead?.inss_estimado) }),
         messages: [{ role: 'user', content: `CONVERSA:\n${historicoParaAcompanhamento(historico)}\n\nEscreva o lembrete.` }],
       });
       const texto = (resp.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim().replace(/^["“]|["”]$/g, '');

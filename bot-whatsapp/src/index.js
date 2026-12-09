@@ -190,6 +190,7 @@ async function principal() {
   setInterval(() => {
     bot.marcarSemResposta(24).catch((e) => log.warn(`[funil] ${e.message}`));
     bot.processarFollowups().catch((e) => log.warn(`[acompanhamento] ${e.message}`));
+    bot.processarIndicacoes().catch((e) => log.warn(`[indicacao] ${e.message}`));
     bot.retomarPendentes({ minimoMs: 3 * 60 * 1000, motivo: '(rede de segurança)' }).catch((e) => log.warn(`[bot] ${e.message}`));
   }, 10 * 60 * 1000);
   // Lembretes da consultoria (24h e 1h antes), pós-consultoria e remarcação de quem faltou.

@@ -326,6 +326,11 @@ export function criarStore({ url, key }) {
 
     // ----------------------------------------------------------------------- acompanhamento e lembretes
     /** Conversas ativas dos últimos 75 dias que ainda podem receber acompanhamento (a regra fina fica no bot). */
+    /** v81: clientes com o card em Fechado (para o pedido de indicação). */
+    async leadsFechados() {
+      return checar(await db.from('leads').select('id,nome,status,responsavel,whatsapp').eq('status', 'fechado').limit(2000), 'leads fechados') || [];
+    },
+
     async conversasParaFollowup() {
       const desde = new Date(Date.now() - 75 * 86400000).toISOString();
       return (

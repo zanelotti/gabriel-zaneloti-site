@@ -77,12 +77,12 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
 
   if (DEPOIS_DO_PRECO.includes(lead?.status)) {
     switch (n) {
+      // v81 (cliente QUENTE, já viu o honorário): o 1º lembrete (24h) já é para fechar; o 2º oferece a ligação do Gabriel.
+      // v82 (kit do curso, "sumiu depois do preço"): descobrir o que pesou.
       case 1:
-        return economiaApresentada && economia
-          ? `${oi} A simulação da sua obra mostrou uma economia de ${economia} no INSS. Ficou alguma dúvida sobre o investimento que eu possa tirar agora para você seguir com o Gabriel?`
-          : `${oi} Ficou alguma dúvida sobre o investimento ou sobre como o Gabriel conduz tudo até a CND? Te respondo agora para você decidir com segurança.`;
+        return `${oi} Te mandei os valores e imagino que algo tenha pesado. Foi o valor, o momento ou ficou alguma dúvida?`;
       case 2:
-        return `${oi} Parece que alguma coisa ainda está travando a sua decisão. O que precisaria acontecer para você se sentir seguro em seguir com o Gabriel?`;
+        return MSG_LIGACAO(oi);
       case 3:
         return `${oi} Quer que eu já te mande a lista de dados do contrato, só para você ter em mãos quando decidir?`;
       case 4:
@@ -90,7 +90,7 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
       case 5:
         return `${oi} Se o que pesa é o momento do caixa: o honorário pode ser à vista, 50% no início e 50% no fim, ou no cartão em até 6x sem juros. Alguma dessas formas funciona para você?`;
       default:
-        return `${oi} Talvez você esteja achando o investimento alto, ou que é mais uma promessa que não se sustenta. Quero que você sinta que é justo. O que faria isso fazer sentido para você?`;
+        return `${oi} Parece que alguma coisa ainda está travando a sua decisão. O que precisaria acontecer para você se sentir seguro em seguir com o Gabriel?`;
     }
   }
 
@@ -98,19 +98,58 @@ export function montarFollowup({ lead, nivel, respondeuAntes, nomeContato = '', 
     case 1:
       // v77 (Gabriel, 07/12): o 1º lembrete cita a economia em reais da obra do cliente.
       if (economiaApresentada && economia) return `${oi} A sua obra tem ${economia} de economia no INSS. Quer que eu te mostre como funciona?`;
-      if (respondeuAntes) return `${oi} Ficou alguma dúvida sobre o que conversamos? Se quiser, continuo de onde paramos.`;
-      return `${oi} Só passando para ver se você conseguiu ler minha mensagem sobre o INSS da sua obra. Posso te explicar como funciona a redução, sem compromisso?`;
+      // v82 (kit do curso): nunca "viu minha mensagem?"; pergunta fácil de responder.
+      if (respondeuAntes) return `${oi} Quer que eu te mande um resumo curtinho do que conversamos, para você ver quando puder?`;
+      return `${oi} Sei que o dia corre. Pode responder só com sim ou não: regularizar o INSS da sua obra ainda está nos seus planos?`;
     case 2:
       return `${oi} Um ponto que pesa: sem planejamento, a Receita calcula o INSS da obra pelo pior cenário, e sem a CND o imóvel não averba, não vende nem financia. O que falta para você decidir?`;
     case 3:
       return `${oi} Parece que a correria da obra apertou a sua agenda. Quer que eu te mostre por aqui mesmo, em poucas mensagens, como a redução funciona no caso da sua obra?`;
     case 4:
-      return `${oi} Talvez você esteja pensando que é mais uma promessa de economia que não se sustenta. O Gabriel trabalha com contrato formal, tem nota 5,0 no Google e já economizou mais de 1 milhão de reais para os clientes. Você é contra eu te mostrar como isso funciona na sua obra?`;
+      return `${oi} Pode parecer mais uma promessa de economia que não se sustenta. O Gabriel trabalha com contrato formal, tem nota 5,0 no Google e já economizou mais de 1 milhão de reais para os clientes. Você é contra eu te mostrar como isso funciona na sua obra?`;
     case 5:
       return `${oi} O que acontece com o seu imóvel se o INSS da obra ficar sem regularizar? Sem a CND ele não averba, não vende e não financia. Se fizer sentido resolver isso agora, eu te ajudo por aqui.`;
     default:
       return `${oi} Para eu não te incomodar à toa: regularizar o INSS da sua obra ainda está nos seus planos, ou já não faz sentido para você?`;
   }
+}
+
+/** v81: oferta da ligação do Gabriel (cliente quente travado). Ele liga a qualquer hora, assim que vê o aviso. */
+export const MSG_LIGACAO = (oi) => `${oi} Quer que o Gabriel te ligue rapidinho para tirar suas dúvidas?`;
+
+/** v81: o dia que a pessoa combinou ("vou pensar" com dia marcado). v82: se foi combinado há mais de 20 dias ("mais pra frente"), reativação. */
+export function msgRetornoCombinado({ lead, nomeContato = '', combinadoHaDias = 0 }) {
+  const oi = saudacao(nomeDe(lead, nomeContato));
+  if (combinadoHaDias > 20) return `${oi} Como combinamos, estou te procurando agora. Faz um tempo que conversamos sobre o INSS da sua obra: regularizar ainda está nos seus planos?`;
+  return `${oi} Como combinamos, estou passando para retomar a regularização da sua obra. Ficou alguma dúvida que eu possa tirar agora?`;
+}
+
+/** v82 (kit do curso): "vou pensar" sem dia marcado. O 1º lembrete, no dia seguinte, pergunta o que ficou em dúvida. */
+export const REGEX_VOU_PENSAR = /\b(?:vou|preciso|deixa eu|deixe eu|vou dar uma|quero)\s+(?:pensar|analisar|ver com calma)\b/i;
+export function msgVouPensar({ lead, nomeContato = '' }) {
+  return `${saudacao(nomeDe(lead, nomeContato))} Conseguiu pensar sobre a regularização da sua obra? Qual ponto mais te deixou em dúvida?`;
+}
+
+/** v81: depois do contrato fechado, uma mensagem só pedindo indicação (programa de parceiros). */
+export function msgIndicacao({ lead, nomeContato = '' }) {
+  return `${saudacao(nomeDe(lead, nomeContato))} Fico feliz que deu certo! Conhece mais alguém construindo que precise regularizar o INSS da obra?`;
+}
+
+/**
+ * v81: o retorno combinado já está na hora? `retorno` = { data: 'AAAA-MM-DD', periodo }.
+ * 'espera' = ainda não chegou o dia (nenhum lembrete sai); 'agora' = manda hoje; null = sem retorno válido.
+ */
+export function situacaoDoRetorno(retorno, agora = new Date()) {
+  const data = String(retorno?.data || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return null;
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(agora);
+  if (hoje < data) return 'espera';
+  if (hoje === data) {
+    const t = horaDeBrasilia(agora);
+    if (retorno.periodo === 'tarde' && t < 13 * 60) return 'espera';
+    if (t < 9 * 60) return 'espera';
+  }
+  return 'agora';
 }
 
 /** Níveis em que a Lia pergunta direto se a pessoa desistiu (mensagem pronta, sem gastar crédito). */
@@ -128,17 +167,20 @@ const QUEM = { lead: 'CLIENTE', bot: 'LIA', humano: 'GABRIEL' };
  * dúvida?" tinha 9% de resposta). Ela retoma o assunto em que a conversa parou e termina com UMA pergunta ligada a ele.
  * Se a pessoa já disse que só estava pesquisando, que não tem obra, que foi engano ou que não quer, a resposta é só "PARAR".
  */
-export function instrucoesDoAcompanhamento({ lead, nivel, nomeContato = '', assistente = 'Lia' }) {
+export function instrucoesDoAcompanhamento({ lead, nivel, nomeContato = '', assistente = 'Lia', casos = '' }) {
   const nome = nomeDe(lead, nomeContato);
   return [
     `Você é ${assistente}, assistente do Gabriel Zaneloti, especialista em redução de INSS de obra, conversando pelo WhatsApp.`,
     `O cliente parou de responder. Este é o lembrete número ${nivel}. Escreva UMA mensagem curta (no máximo 2 frases, sem lista), começando com "${nome ? `Oi, ${nome}!` : 'Oi!'}".`,
     'A mensagem tem de ser PERTINENTE ao que foi conversado: retome o ponto exato em que a conversa parou (a última pergunta sem resposta, um documento que ficou de mandar, o financiamento, a averbação, a venda, o prazo, a obra que vai começar, a economia que a simulação mostrou) e termine com UMA pergunta fácil de responder sobre esse ponto.',
     'Se o Gabriel (GABRIEL) já tiver conversado, continue coerente com o que ele disse, falando dele na terceira pessoa.',
+    'CADA LEMBRETE TRAZ ALGO NOVO (kit do curso): um ângulo diferente, uma dica útil (ex.: sem a CND o imóvel não averba, não vende nem financia), um caso real da lista CASOS REAIS (só mês e porcentagem, se houver) ou uma pergunta mais fácil de responder (sim ou não). Nunca "sumiu?", "viu minha mensagem?", "está aí?" nem repetir o lembrete anterior.',
+    'TEMPERATURA: se a LIA já disse o honorário ou o cliente perguntou de parcela, prazo ou como paga (cliente QUENTE), o lembrete é para fechar: pergunte se pode mandar o que precisa para o contrato, ou ofereça que o Gabriel ligue rapidinho para tirar as dúvidas. Se o cliente conversou mas ainda não viu o honorário (MORNO), tire a dúvida que ficou e puxe o próximo passo (por exemplo, mostrar como funciona). Senão, retome o ponto em que parou.',
     'A simulação já é o resultado COM planejamento: ela JÁ usa o Fator de Ajuste com o INSS dos autônomos. Nunca pergunte se a pessoa teve pedreiro, pintor ou eletricista, nunca fale de autônomos ou do Fator de Ajuste como forma de aumentar a economia e nunca prometa economia maior que a da simulação.',
-    'Proibido: "Seria absurdo"; "Ficou alguma dúvida sobre o que conversamos"; "Um ponto que pesa"; cobrança ou culpa ("algum retorno", "não custa nada responder", "preciso de um retorno"); as palavras "estimativa", "cerca de", "aproximado", "análise", "analisar", "confirmar"; valor em reais que não esteja na conversa; honorário, se ainda não foi dito na conversa; repetir uma pergunta já feita com as mesmas palavras; prometer resultado.',
+    'Proibido: "Seria absurdo"; "acho que"; "talvez"; "concordo"; "custo"; "pacote"; "desconto"; "e aí, decidiu?"; "qualquer coisa estou à disposição"; "última chance"; "Ficou alguma dúvida sobre o que conversamos"; "Um ponto que pesa"; cobrança ou culpa ("algum retorno", "não custa nada responder", "preciso de um retorno"); as palavras "estimativa", "cerca de", "aproximado", "análise", "analisar", "confirmar"; valor em reais que não esteja na conversa; honorário, se ainda não foi dito na conversa; repetir uma pergunta já feita com as mesmas palavras; prometer resultado.',
     'Se o CLIENTE já disse que só estava pesquisando, que não tem obra, que o número está errado, que já resolveu com outra pessoa ou que não quer seguir, responda só a palavra PARAR seguida do motivo em poucas palavras.',
     'Responda só com o texto da mensagem (ou PARAR ...), sem aspas e sem explicação.',
+    ...(casos ? [`CASOS REAIS (sem nomes; cite só o mês e a porcentagem, nunca valor em reais; prefira o MAIS PARECIDO):\n${casos}`] : []),
   ].join('\n');
 }
 

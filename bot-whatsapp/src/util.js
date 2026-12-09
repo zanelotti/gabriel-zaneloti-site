@@ -133,7 +133,8 @@ export function calcularHonorario(lead) {
  * Pergunta depois do honorário. v78 (Gabriel, 07/12: "já sai perguntando se pode mandar o contrato"): primeiro ela quer saber
  * como o investimento ficou para a pessoa; a lista de dados do contrato só vai quando a pessoa mostra que quer seguir.
  */
-export const PERGUNTA_FECHAMENTO = 'O que você achou? Ficou alguma dúvida sobre o investimento ou sobre como funciona?';
+// v81 (curso Máquina de Vendas, Gabriel 09/12): depois do honorário, uma pergunta só, curta.
+export const PERGUNTA_FECHAMENTO = 'Ficou alguma dúvida?';
 /** Oferta da lista de dados: só quando a pessoa já disse que quer seguir (ou perguntou como contratar). */
 export const OFERTA_LISTA = 'Posso te passar a lista de dados para já preparar o seu contrato?';
 
@@ -144,7 +145,24 @@ const FORMAS_PAGAMENTO = 'Você pode pagar à vista, 50% no início e 50% no fim
  * pelo sistema. Vai quando a pessoa pede o investimento e a resposta do modelo não traz o honorário (bug de 27/11/2026:
  * a Lia explicou o serviço de novo em vez de mostrar o preço).
  */
-export function mensagemInvestimento(lead, { externo = false } = {}) {
+/** v81: prazo real do valor do honorário (Gabriel, 09/12: 1 semana). "dd/mm" do dia em que o valor deixa de valer. */
+export const DIAS_PRAZO_HONORARIO = 7;
+export function prazoDoHonorario(apresentadoEm = Date.now()) {
+  const t = new Date(apresentadoEm).getTime();
+  const fim = new Date((Number.isFinite(t) ? t : Date.now()) + DIAS_PRAZO_HONORARIO * 24 * 3600 * 1000);
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }).format(fim);
+}
+
+/** v81 (ancoragem): antes do honorário, uma frase com os 3 ganhos da pessoa. */
+export function recapituloDosGanhos(lead) {
+  const h = calcularHonorario(lead || {});
+  const eco = h.tipo === 'PF' && h.economiaConhecida && Number(lead?.economia_estimada) > 0 ? formatarReaisInteiros(lead.economia_estimada) : '';
+  return eco
+    ? `Recapitulando: você deixa de pagar ${eco} de INSS, sai com a obra regularizada, com a CND para averbar, vender ou financiar, e não precisa correr atrás de nada, o Gabriel cuida de tudo.`
+    : 'Recapitulando: você paga só o INSS que a normativa exige, sai com a obra regularizada, com a CND para averbar, vender ou financiar, e não precisa correr atrás de nada, o Gabriel cuida de tudo.';
+}
+
+export function mensagemInvestimento(lead, { externo = false, prazo = '' } = {}) {
   const cobre = 'e cobre o processo inteiro, do cadastro no CNO até a certidão';
   const h = calcularHonorario(lead);
   let frase;
@@ -159,7 +177,9 @@ export function mensagemInvestimento(lead, { externo = false } = {}) {
   } else {
     frase = `O honorário é de 12% sobre a economia conseguida (se der menos de ${formatarReaisInteiros(HONORARIO_MINIMO_PF)}, fica em ${formatarReaisInteiros(HONORARIO_MINIMO_PF)}), ${cobre}.`;
   }
-  return `${frase} ${FORMAS_PAGAMENTO}\n\n${PERGUNTA_FECHAMENTO}`;
+  const recap = externo ? '' : `${recapituloDosGanhos(lead)} `;
+  const segura = prazo ? ` Consigo manter esse valor até ${prazo}.` : '';
+  return `${recap}${frase} ${FORMAS_PAGAMENTO}${segura}\n\n${PERGUNTA_FECHAMENTO}`;
 }
 
 /**

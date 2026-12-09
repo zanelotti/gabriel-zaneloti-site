@@ -32,6 +32,17 @@ const PROIBIDAS = [
   [/\bs[oó]\s+(?:pra|para)\s+confirmar\b|\bme\s+confirm[ae]\b|\bconfirm[ae]\s+(?:pra|para)\s+mim\b|\b(?:pode|poderia|consegue)\s+(?:me\s+)?confirmar\b|\bconfirm\w*\s+(?:a|o|os|as|esses?|essas?|seus?|suas?)\s+(?:dados|metragem|[aá]rea|prazo|datas?|informa[cç]|m[eê]s)|\best[aá]\s+(?:tudo\s+)?certo\s*\?|(?:^|[\s,])[eé]\s+isso\s+mesmo\s*\?/i, 'pedido para a pessoa confirmar dados (nunca peça confirmação do que ela já informou ou do que está nos DADOS: use direto)'],
   // Gabriel (26/11 e 07/12): a palavra "análise" passa a ideia de que o valor ainda não é certo.
   [/\ban[aá]lis[ea]s?\b|\banalis(?:ar|ando|ado|ada|amos|a)\b/i, 'a palavra "análise"/"analisar" (fale em "levantamento", "conferência" ou diga direto o que o Gabriel faz)'],
+  // v81 (curso Máquina de Vendas, Gabriel 09/12): palavras que enfraquecem a venda.
+  [/\bdescontos?\b(?![^.!?\n]{0,20}\b(?:inss|da obra|na obra|no inss)\b)/i, 'a palavra "desconto" (nunca fale de desconto no honorário)'],
+  [/\bpre[cç]o cheio\b/i, '"preço cheio"'],
+  [/\bpacotes?\b/i, 'a palavra "pacote"'],
+  [/\bcusto\b[^.!?\n]{0,30}\b(?:servi[cç]o|honor[aá]rio|contrat\w*|regulariza\w*|para voc[eê]|pra voc[eê])\b|\b(?:o|seu|esse|este|nosso)\s+custo\s+(?:[eé]|fica|seria|total)\b|\bcusto\s+(?:do|de)\s+(?:servi[cç]o|honor\w*|investimento|gabriel)\b/i, 'a palavra "custo" para o serviço (diga "investimento")'],
+  [/\bconcordo\b/i, '"concordo" (acolha com "faz sentido" ou "entendo" e faça uma pergunta)'],
+  [/\bacho que\b/i, '"acho que" (fale com segurança)'],
+  [/\btalvez\b/i, '"talvez" (fale com segurança)'],
+  [/qualquer coisa,?\s+(?:estou|fico|estamos|ficamos)\s+(?:à|a)\s+disposi[cç][aã]o/i, '"qualquer coisa estou à disposição" (termine com uma pergunta)'],
+  [/\be a[ií],?\s+decidiu\b/i, '"e aí, decidiu?" (cobrança)'],
+  [/[uú]ltima chance|\bs[oó] (?:at[eé] )?hoje\b|\bvale (?:s[oó] )?at[eé] hoje\b/i, 'urgência falsa ("última chance", "só hoje"); a única urgência é o valor mantido por 1 semana'],
   [/mensagem do gabriel:/i, 'a marca interna "(Mensagem do Gabriel:)" (ela é só do histórico; escreva só a sua resposta)'],
   [/\b(legal|legais|legalmente|ilegal|ilegais)\b/i, 'palavra "legal"'],
   // "pessoa jurídica" é o termo correto para empresa e pode; o que fica proibido é "jurídico/jurídica" em outro sentido (assessoria jurídica etc.).

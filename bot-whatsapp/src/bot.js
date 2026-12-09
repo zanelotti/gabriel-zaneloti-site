@@ -10,7 +10,7 @@
  *      Claude e envia. O Claude pode agendar a consultoria, passar para o Gabriel ou encerrar.
  *   4. Se o Gabriel responder à mão numa conversa, o bot se cala nela.
  */
-import { COLUNAS_COM_ACOMPANHAMENTO, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
+import { COLUNAS_COM_ACOMPANHAMENTO, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
 import { citouNumerosDoCalculo, dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
@@ -320,6 +320,68 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     return ids.length;
   }
 
+  // v81: dias combinados com o cliente ("vou pensar" com dia marcado). Um registro só no bot_estado: { conversaId: { data, periodo, criado } }.
+  const CHAVE_RETORNOS = 'retornos_combinados';
+  async function lerRetornos() {
+    try {
+      const r = JSON.parse((await store.lerEstado(CHAVE_RETORNOS)) || '{}');
+      return r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+    } catch {
+      return {};
+    }
+  }
+  async function gravarRetornos(r) {
+    await store.gravarEstado(CHAVE_RETORNOS, JSON.stringify(r));
+  }
+
+  /**
+   * v81/v82: manda o retorno no dia combinado com o cliente ("vou pensar" com dia marcado ou "mais pra frente" com o mês, até 12 meses).
+   * Percorre só a lista de retornos (a conversa pode ser antiga demais para a régua normal).
+   */
+  async function processarRetornos({ agora = new Date() } = {}) {
+    const retornos = await lerRetornos();
+    let mudou = false;
+    let enviados = 0;
+    for (const [id, retorno] of Object.entries(retornos)) {
+      if (parado()) break;
+      const situacao = situacaoDoRetorno(retorno, agora);
+      if (situacao === 'espera') continue;
+      delete retornos[id];
+      mudou = true;
+      if (!situacao) continue;
+      const c = await store.conversaPorId(id);
+      if (!c || c.estado !== 'ativa' || (c.observacao || '').startsWith(MARCA_ESPERA) || foraDaListaTeste(c.telefone)) continue;
+      const historico = await store.historico(c.id);
+      if (historico.some((m) => m.direcao === 'lead' && Date.parse(m.criado_em) > Number(retorno.criado || 0) + 5 * 60 * 1000)) continue; // ela já voltou a falar
+      const lead = await store.leadPorId(c.lead_id);
+      if (!lead || !COLUNAS_COM_ACOMPANHAMENTO.includes(lead.status || 'novo')) continue;
+      if (!(await abaixoDoTeto())) {
+        await avisarTeto();
+        retornos[id] = retorno; // tenta de novo na próxima volta
+        break;
+      }
+      const combinadoHaDias = Math.floor((agora.getTime() - Number(retorno.criado || agora.getTime())) / 86400000);
+      const texto = msgRetornoCombinado({ lead, nomeContato: c.nome_contato || '', combinadoHaDias });
+      if (!validarSaida(texto, lead).ok) continue;
+      try {
+        await enviar(c, texto);
+        enviados += 1;
+        log.info(`[bot] retorno combinado enviado para ${lead.nome || lead.id}`);
+        if ((c.followup_nivel ?? 0) > 0) await store.zerarFollowup(c.id); // a régua recomeça a partir do retorno
+      } catch (e) {
+        log.warn(`[bot] falha ao enviar o retorno combinado: ${e.message}`);
+      }
+    }
+    if (mudou) {
+      try {
+        await gravarRetornos(retornos);
+      } catch (e) {
+        log.warn(`[bot] não consegui guardar os retornos combinados: ${e.message}`);
+      }
+    }
+    return enviados;
+  }
+
   /**
    * Acompanhamento insistente de quem parou de responder. Quando o bot foi o último a falar, manda até 7 mensagens curtas
    * em ~6 semanas (modelos e tempos em acompanhamento.js). Respeita as travas (bot parado, horário 8h–20h, teto, lista de teste)
@@ -327,8 +389,10 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
    */
   async function processarFollowups({ agora = new Date() } = {}) {
     if (config.followupAtivo === false || parado() || !wa.conectado() || !dentroDaJanelaAutomatica(agora)) return 0;
+    let enviados = await processarRetornos({ agora });
     const conversas = await store.conversasParaFollowup();
-    let enviados = 0;
+    const retornos = await lerRetornos();
+    let retornosMudaram = false;
     for (const c of conversas) {
       if (enviados >= 5 || parado()) break;
       if ((c.observacao || '').startsWith(MARCA_ESPERA)) continue; // está esperando o Gabriel, não o lead
@@ -338,6 +402,17 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       if ((c.followup_nivel ?? 0) >= MAX_FOLLOWUPS && !(Date.parse(c.atualizado_em) > Date.parse(c.ultimo_followup_em))) continue;
       const historico = await store.historico(c.id);
       const ultima = historico[historico.length - 1];
+      // v81: dia combinado com o cliente. Enquanto ele não chega, nenhum lembrete da régua normal (quem manda o retorno é processarRetornos).
+      const retorno = retornos[c.id];
+      if (retorno) {
+        const respondeuDepois = historico.some((m) => m.direcao === 'lead' && Date.parse(m.criado_em) > Number(retorno.criado || 0) + 5 * 60 * 1000);
+        if (respondeuDepois) {
+          delete retornos[c.id];
+          retornosMudaram = true;
+        } else {
+          continue;
+        }
+      }
       // v61 (Gabriel, 01/12): o Gabriel falou por último, depois do último lembrete (ex.: assumiu e devolveu a conversa)?
       // A Lia retoma o acompanhamento contando a partir da mensagem dele, do primeiro lembrete.
       let nivelAtual = c.followup_nivel ?? 0;
@@ -382,12 +457,18 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       }
       const economiaTxt = Number(lead?.economia_estimada) > 0 ? formatarReaisInteiros(lead.economia_estimada) : '';
       const economiaApresentada = Boolean(economiaTxt) && historico.some((m) => m.direcao !== 'lead' && String(m.texto || '').includes(economiaTxt));
-      const pronto = () => montarFollowup({ lead, nivel, respondeuAntes: historico.some((m) => m.direcao === 'lead'), nomeContato: c.nome_contato || '', economiaApresentada });
+      // v81: cliente QUENTE = já viu o honorário (pelo card ou pela conversa). 1º lembrete para fechar, 2º oferece a ligação do Gabriel.
+      const quente = ['proposta_enviada', 'decidindo'].includes(lead?.status) || historico.some((m) => m.direcao !== 'lead' && citouHonorarios(m.texto));
+      const leadDoLembrete = quente && !['proposta_enviada', 'decidindo'].includes(lead?.status) ? { ...lead, status: 'proposta_enviada' } : lead;
+      const pronto = () => montarFollowup({ lead: leadDoLembrete, nivel, respondeuAntes: historico.some((m) => m.direcao === 'lead'), nomeContato: c.nome_contato || '', economiaApresentada });
       let texto;
       if (nivel === MAX_FOLLOWUPS) texto = pronto(); // último: "você desistiu?" com a porta aberta
       else if (NIVEIS_DESISTIU.includes(nivel)) texto = msgDesistiuCurta({ lead, nomeContato: c.nome_contato || '' });
       // v77: 1º lembrete de quem já viu os valores e ainda não viu o preço = economia em reais (mensagem pronta, sem gastar crédito).
-      else if (nivel === 1 && economiaApresentada && !['proposta_enviada', 'decidindo'].includes(lead?.status)) texto = pronto();
+      else if (nivel === 1 && economiaApresentada && !quente) texto = pronto();
+      else if (quente && (nivel === 1 || nivel === 2)) texto = pronto();
+      // v82: "vou pensar" sem dia marcado: no dia seguinte, "Conseguiu pensar? Qual ponto mais te deixou em dúvida?".
+      else if (nivel === 1 && REGEX_VOU_PENSAR.test([...historico].reverse().find((m) => m.direcao === 'lead')?.texto || '')) texto = msgVouPensar({ lead, nomeContato: c.nome_contato || '' });
       else {
         // v55: a Lia escreve o lembrete a partir da conversa (retoma o ponto em que parou). Se não der, vai o pronto.
         const g = cerebro.gerarAcompanhamento ? await cerebro.gerarAcompanhamento({ lead, historico, nivel, nomeContato: c.nome_contato || '', log }) : null;
@@ -416,6 +497,63 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
         log.warn(`[bot] falha ao enviar acompanhamento: ${e.message}`);
       }
     }
+    if (retornosMudaram) {
+      try {
+        await gravarRetornos(retornos);
+      } catch (e) {
+        log.warn(`[bot] não consegui guardar os retornos combinados: ${e.message}`);
+      }
+    }
+    return enviados;
+  }
+
+  /**
+   * v81 (curso Máquina de Vendas, Gabriel 09/12): depois que o card vai para Fechado, UMA mensagem pedindo indicação
+   * (programa de parceiros). Sai 24h depois de a Lia ver o card em Fechado, no horário das mensagens automáticas.
+   * Na primeira vez que roda, os clientes que JÁ estavam em Fechado ficam de fora (não recebem nada).
+   */
+  async function processarIndicacoes({ agora = new Date() } = {}) {
+    if (config.followupAtivo === false || parado() || !wa.conectado() || typeof store.leadsFechados !== 'function') return 0;
+    let estado;
+    try {
+      estado = JSON.parse((await store.lerEstado('indicacoes')) || 'null');
+    } catch {
+      estado = null;
+    }
+    const fechados = await store.leadsFechados();
+    if (!estado || typeof estado !== 'object') {
+      await store.gravarEstado('indicacoes', JSON.stringify({ desde: agora.getTime(), vistos: {}, feitos: fechados.map((l) => l.id) }));
+      return 0;
+    }
+    const feitos = new Set(estado.feitos || []);
+    const vistos = estado.vistos || {};
+    let mudou = false;
+    let enviados = 0;
+    for (const lead of fechados) {
+      if (feitos.has(lead.id)) continue;
+      if (!vistos[lead.id]) {
+        vistos[lead.id] = agora.getTime();
+        mudou = true;
+        continue;
+      }
+      if (agora.getTime() - vistos[lead.id] < 24 * 3600 * 1000 || !dentroDaJanelaAutomatica(agora) || enviados >= 3) continue;
+      feitos.add(lead.id); // uma vez só, mesmo se falhar
+      delete vistos[lead.id];
+      mudou = true;
+      const conversa = await store.conversaPorLead(lead.id);
+      if (!conversa || conversa.estado === 'optout' || foraDaListaTeste(conversa.telefone)) continue;
+      const texto = msgIndicacao({ lead, nomeContato: conversa.nome_contato || '' });
+      if (!validarSaida(texto, lead).ok) continue;
+      try {
+        await enviar(conversa, texto);
+        enviados += 1;
+        await store.atualizarLead(lead.id, { nota: 'A Lia pediu indicação depois do contrato fechado.' });
+        log.info(`[bot] pedido de indicação enviado para ${lead.nome || lead.id}`);
+      } catch (e) {
+        log.warn(`[bot] falha ao pedir indicação: ${e.message}`);
+      }
+    }
+    if (mudou) await store.gravarEstado('indicacoes', JSON.stringify({ desde: estado.desde, vistos, feitos: [...feitos].slice(-2000) }));
     return enviados;
   }
 
@@ -950,6 +1088,23 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
         await store.atualizarLead(lead.id, { nota: `Nome informado no WhatsApp: ${limpo}` });
         return { ok: true, nome: limpo };
       },
+      // v81: "vou pensar" com dia marcado. O lembrete sai nesse dia, no lugar da régua normal (processarFollowups).
+      combinar_retorno: async ({ data, periodo }) => {
+        const dia = String(data || '').slice(0, 10);
+        const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+        const limite = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + 366 * 86400000));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia < hoje || dia > limite) return { ok: false, erro: `data inválida: use AAAA-MM-DD entre ${hoje} e ${limite}` };
+        const retornos = await lerRetornos();
+        retornos[conversa.id] = { data: dia, periodo: periodo || 'qualquer', criado: Date.now() };
+        await gravarRetornos(retornos);
+        const [a, m, d] = dia.split('-');
+        try {
+          await store.atualizarLead(lead.id, { nota: `Combinou retorno para ${d}/${m}/${a}${periodo && periodo !== 'qualquer' ? ` (${periodo === 'manha' ? 'manhã' : 'tarde'})` : ''}.` });
+        } catch (e) {
+          log.warn(`[bot] não consegui anotar o retorno combinado: ${e.message}`);
+        }
+        return { ok: true, orientacao: 'Guardado. Responda em uma frase curta que vai chamar nesse dia, sem nova pergunta.' };
+      },
       registrar_status: async ({ status, nota, motivo_perda: motivoPerda }) => {
         await store.atualizarLead(lead.id, { status, nota, motivoPerda });
         return { ok: true };
@@ -1231,5 +1386,5 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     timers.clear();
   }
 
-  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
+  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarIndicacoes, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
 }

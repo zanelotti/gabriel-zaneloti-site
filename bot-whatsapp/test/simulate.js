@@ -435,7 +435,7 @@ await teste('prompt contém dados do lead, regras e política de reunião', () =
   const grande = montarSistema(lead(), config);
   assert.match(grande, /12%/);
   assert.match(grande, /R\$\s?42\.000/);
-  assert.match(grande, /POLÍTICA DE REUNIÃO: NÃO ofereça reunião, consultoria nem ligação por iniciativa própria/);
+  assert.match(grande, /POLÍTICA DE REUNIÃO: NÃO ofereça reunião nem consultoria por iniciativa própria/);
   assert.match(grande, /Se a PESSOA pedir reunião, consultoria ou chamada/);
   const pequena = montarSistema(lead({ economia_estimada: 2386 }), config);
   assert.match(pequena, /NÃO ofereça reunião/);
@@ -532,7 +532,7 @@ await teste('lead pergunta o custo: assistente responde (12% sobre economia comp
   assert.equal(ctx.avisos.length, 0, 'não manda e-mail só porque o lead respondeu');
   // O modelo recebeu o histórico e as ferramentas
   const chamada = ctx.client.chamadas[0];
-  assert.ok(chamada.tools.length === 7, 'inclui enviar_simulacao_pdf');
+  assert.ok(chamada.tools.length === 8, 'inclui enviar_simulacao_pdf e combinar_retorno (v81)');
   assert.equal(chamada.messages[chamada.messages.length - 1].role, 'user');
 });
 
@@ -1952,8 +1952,9 @@ await teste('modelos de acompanhamento: tempos, textos e sem valor para empresa'
   assert.equal(proximoFollowup({ nivelAtual: 7, ultimaDirecao: 'bot', ultimaEm: horasAtras(9000), agora: AGORA.getTime() }), null, 'máximo de 7');
   assert.equal(proximoFollowup({ nivelAtual: 0, ultimaDirecao: 'lead', ultimaEm: horasAtras(900), agora: AGORA.getTime() }), null, 'lead esperando resposta: não é caso de acompanhamento');
   assert.doesNotMatch(montarFollowup({ lead: pf, nivel: 1, respondeuAntes: false }), /R\$|o site mostrou/, 'o lead não viu números: o lembrete não cita valores');
-  assert.match(montarFollowup({ lead: pf, nivel: 1, respondeuAntes: false }), /como funciona a redução/);
-  assert.match(montarFollowup({ lead: pf, nivel: 1, respondeuAntes: true }), /Ficou alguma dúvida/);
+  assert.match(montarFollowup({ lead: pf, nivel: 1, respondeuAntes: false }), /Pode responder só com sim ou não/);
+  assert.doesNotMatch(montarFollowup({ lead: pf, nivel: 1, respondeuAntes: false }), /viu minha mensagem|ler minha mensagem/, 'v82: nunca "viu minha mensagem?"');
+  assert.match(montarFollowup({ lead: pf, nivel: 1, respondeuAntes: true }), /resumo curtinho do que conversamos/);
   assert.doesNotMatch(montarFollowup({ lead: pf, nivel: 2, respondeuAntes: false }), /parcel/i, 'acompanhamento não promete parcelamento');
   assert.match(montarFollowup({ lead: pf, nivel: MAX_FOLLOWUPS, respondeuAntes: false }), /desistiu de regularizar/);
   for (const nivel of [1, 2, 3, 4, 5, 6, 7]) {
@@ -2025,7 +2026,8 @@ await teste('acompanhamento insistente: 7 mensagens (dia 1, 3, 6, 10, 17, 27 e 4
   assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 0, 'ainda é cedo');
   envelhecer(ctx, 25);
   assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
-  assert.match(ctx.wa.enviados[enviados() - 1].texto, /como funciona a redução/, 'ainda não viu os valores: lembrete sem reais');
+  assert.match(ctx.wa.enviados[enviados() - 1].texto, /ainda está nos seus planos\?$/, 'ainda não viu os valores: lembrete sem reais');
+  assert.doesNotMatch(ctx.wa.enviados[enviados() - 1].texto, /R\$/);
   assert.equal(c.followup_nivel, 1);
   envelhecer(ctx, 1);
   assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 0, 'não repete');
@@ -2055,8 +2057,9 @@ await teste('acompanhamento depois do preço (Proposta enviada e Decidindo): fal
   for (const status of ['proposta_enviada', 'decidindo']) {
     const l = lead({ status, economia_estimada: 21013 });
     const textos = [1, 2, 3, 4, 5, 6, 7].map((nivel) => montarFollowup({ lead: l, nivel, respondeuAntes: true, economiaApresentada: true }));
-    assert.match(textos[0], /investimento/);
-    assert.match(textos[0], /R\$\s21\.013/);
+    // v81 (cliente quente): 1º lembrete já é para fechar; 2º oferece a ligação do Gabriel.
+    assert.match(textos[0], /Te mandei os valores e imagino que algo tenha pesado\. Foi o valor, o momento ou ficou alguma dúvida\?/);
+    assert.match(textos[1], /Gabriel te ligue rapidinho/);
     assert.match(textos.join(' '), /lista de dados do contrato/);
     assert.match(textos.join(' '), /6x sem juros/);
     assert.match(textos[6], /desistiu/);
@@ -2294,7 +2297,8 @@ await teste('prompt: Lia é a vendedora (estratégia de venda, fechamento sim/n�
   assert.match(s, /15\. RESPOSTAS CURTAS/);
   assert.match(s, /NÃO é na hora/);
   assert.match(s, /próximo horário livre do Gabriel/);
-  assert.match(s, /Não ofereça reunião, consultoria nem ligação por conta própria/);
+  assert.match(s, /Não ofereça reunião nem consultoria por conta própria/);
+  assert.match(s, /LIGAÇÃO DO GABRIEL/);
   assert.doesNotMatch(s, /SEU FLUXO: SIMULAÇÃO/);
   assert.doesNotMatch(s, /Você NÃO vende/);
 });
@@ -3651,7 +3655,9 @@ await teste('investimento: "Mostrar o investimento" mostra o preço na hora e nu
   const tudo = r.mensagens.join('\n');
   assert.match(tudo, /honorário é de R\$/);
   assert.match(tudo, /6x sem juros/);
-  assert.match(tudo, /O que você achou\?/, 'v78: depois do preço, pergunta como ficou (sem oferecer o contrato)');
+  assert.match(tudo, /Ficou alguma dúvida\?/, 'v81: depois do preço, "Ficou alguma dúvida?" (sem oferecer o contrato)');
+  assert.match(tudo, /^Recapitulando: você deixa de pagar R\$/, 'v81: ancoragem com os ganhos antes do honorário');
+  assert.match(tudo, /Consigo manter esse valor até \d{2}\/\d{2}\./, 'v81: prazo real de 1 semana');
   assert.doesNotMatch(tudo, /lista de dados|contrato\?/);
   assert.doesNotMatch(tudo, /mostrar o investimento/);
   assert.equal(chamadas.length, 2, 'pede uma reescrita e depois usa a mensagem pronta');
@@ -3931,6 +3937,170 @@ await teste('v78: aceitar o convite depois dos valores NÃO solta o honorário; 
   assert.deepEqual(r.mensagens, [conversa], 'o preço é barrado; sai a pergunta sobre os 15 mil');
   assert.doesNotMatch(chamadas[0].system, /# AGORA \(prioridade máxima\)/, 'não força o preço');
   assert.match(chamadas[0].system, /Esses 15 mil foram de INSS da obra/, 'o prompt ensina a perguntar sobre a informação nova');
+});
+
+console.log('\nv81: curso Máquina de Vendas');
+
+await teste('v81: travas novas (custo, talvez, acho que, desconto, concordo, última chance) sem barrar o técnico', () => {
+  const l = lead();
+  for (const t of ['Acho que vale a pena.', 'Talvez ajude você.', 'Não trabalhamos com desconto.', 'O custo do serviço é baixo.', 'Concordo com você.', 'Qualquer coisa, estou à disposição.', 'E aí, decidiu?', 'É a última chance.', 'O pacote completo inclui tudo.', 'Sem preço cheio.']) {
+    assert.equal(validarSaida(t, l).ok, false, t);
+  }
+  for (const t of ['Se as notas somam 40% do custo da obra, reduz 70%.', 'Notas valem como desconto no INSS da obra?', 'Ficou alguma dúvida?', 'Consigo manter esse valor até 16/12.']) {
+    assert.equal(validarSaida(t, l).ok, true, t);
+  }
+});
+
+await teste('v81: prompt traz ancoragem, sinal de compra, objeções, ligação, recusa com 1 pergunta, sigla em sanduíche e contador', () => {
+  const s = montarSistema(lead(), config);
+  assert.match(s, /RECAPITULAÇÃO \(frase dos ganhos/);
+  assert.match(s, /Recapitulando: você deixa de pagar R\$/);
+  assert.match(s, /3d\. SINAL DE COMPRA/);
+  assert.match(s, /Você prefere à vista ou parcelado no cartão\?/);
+  assert.match(s, /O que pesa mais, o valor total ou a parcela\?/);
+  assert.match(s, /5b\. LIGAÇÃO DO GABRIEL/);
+  assert.match(s, /Ligação hoje:/);
+  assert.match(s, /foi o valor, o momento ou algo que não ficou claro\?/);
+  assert.match(s, /TERMO TÉCNICO SÓ EM SANDUÍCHE/);
+  assert.match(s, /a maioria só gera a guia cheia/);
+  assert.match(s, /combinar_retorno/);
+  assert.match(s, /mantido por 1 semana/);
+  assert.doesNotMatch(s, /Quanto antes planejar, mais dá para economizar/);
+  assert.match(s, /Quando é um bom momento para eu te procurar\?/, 'v83: "quando", não "em que mês"');
+  assert.doesNotMatch(s, /Em que mês eu te procuro/);
+});
+
+await teste('v81: casos reais só da lista (vazia = sem bloco)', async () => {
+  const { lerCasosReais, formatarCasosReais } = await import('../src/prompt.js');
+  const dir = mkdtempSync(join(tmpdir(), 'casos-'));
+  const arq = join(dir, 'casos.json');
+  writeFileSync(arq, JSON.stringify([{ cidade: 'Porto Alegre/RS', obra: 'casa de 180 m²', reducao: 64.2, quando: 'novembro de 2026' }, { cidade: 'X' }]));
+  const lista = lerCasosReais(arq);
+  assert.equal(lista.length, 1, 'caso incompleto fica de fora');
+  assert.equal(formatarCasosReais(lista), '- novembro de 2026: obra em Porto Alegre/RS, casa de 180 m², pagou 64% a menos de INSS.');
+  assert.deepEqual(lerCasosReais(join(dir, 'nao-existe.json')), []);
+  assert.match(montarSistema(lead(), config), /# CASOS REAIS[\s\S]*\(MAIS PARECIDO com esta obra\)/, 'v82: casos do AferiControl, o mais parecido marcado');
+  assert.doesNotMatch(montarSistema(lead(), config).split('# CASOS REAIS')[1], /R\$/, 'casos sem valor em reais');
+});
+
+await teste('v81: mensagem pronta do investimento abre com os ganhos e fecha com "Ficou alguma dúvida?"', async () => {
+  const { mensagemInvestimento, prazoDoHonorario } = await import('../src/util.js');
+  const m = mensagemInvestimento(lead(), { prazo: prazoDoHonorario(Date.parse('2026-12-09T15:00:00Z')) });
+  assert.match(m, /^Recapitulando: você deixa de pagar R\$\s[\d.]+ de INSS, sai com a obra regularizada, com a CND/);
+  assert.match(m, /Consigo manter esse valor até 16\/12\.\n\nFicou alguma dúvida\?$/);
+  assert.equal(validarSaida(m, lead()).ok, true);
+});
+
+await teste('v81: cliente quente (já viu o honorário na conversa): 1º lembrete para fechar, sem gastar crédito', async () => {
+  const ctx = montar();
+  const l = lead();
+  const c = await abrir(ctx, l);
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'bot', texto: 'O honorário é de R$ 5.040 e cobre o processo inteiro.' });
+  envelhecer(ctx, 25);
+  const antes = ctx.client.chamadas.length;
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  ctx.bot.pararTimers();
+  assert.match(ctx.wa.enviados.at(-1).texto, /Te mandei os valores e imagino que algo tenha pesado\. Foi o valor, o momento ou ficou alguma dúvida\?$/);
+  assert.equal(ctx.client.chamadas.length, antes);
+});
+
+await teste('v81: "vou pensar" com dia marcado: a ferramenta guarda o dia, nada sai antes e no dia vai o retorno', async () => {
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + 3 * 86400000));
+  const ctx = montar({ roteiro: [[uso('combinar_retorno', { data: dia, periodo: 'manha' })], texto('Combinado, te chamo nesse dia de manhã.')] });
+  const l = lead();
+  const c = await abrir(ctx, l);
+  await ctx.bot.aoReceber({ telefone: telefoneDe(c), texto: 'vou pensar, pode me chamar quinta de manhã' });
+  await ctx.bot.responder(c.id);
+  ctx.bot.pararTimers();
+  const guardado = JSON.parse(ctx.store.estados.retornos_combinados)[c.id];
+  assert.equal(guardado.data, dia);
+  assert.match(ctx.store.leads.get(l.id).notas, /Combinou retorno para \d{2}\/\d{2}\/\d{4} \(manhã\)/);
+  // Régua normal fica parada até o dia (mesmo com 30h de silêncio).
+  ctx.store.estados.retornos_combinados = JSON.stringify({ [c.id]: { data: '2026-10-27', periodo: 'manha', criado: AGORA.getTime() - 3600000 } });
+  envelhecer(ctx, 30);
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 0, 'antes do dia: nada');
+  const noDia = new Date('2026-10-27T13:00:00Z'); // 10h em Brasília
+  assert.equal(await ctx.bot.processarFollowups({ agora: noDia }), 1, 'no dia: o retorno');
+  assert.match(ctx.wa.enviados.at(-1).texto, /Como combinamos, estou passando para retomar/);
+  assert.equal(JSON.parse(ctx.store.estados.retornos_combinados)[c.id], undefined, 'usado uma vez só');
+  // Se a pessoa escreveu depois de combinar, o retorno é descartado.
+  ctx.store.estados.retornos_combinados = JSON.stringify({ [c.id]: { data: '2026-10-27', criado: AGORA.getTime() - 50 * 3600000 } });
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'lead', texto: 'oi' });
+  ctx.store.mensagens.at(-1).criado_em = horasAtras(40);
+  await ctx.bot.processarFollowups({ agora: AGORA });
+  assert.equal(JSON.parse(ctx.store.estados.retornos_combinados)[c.id], undefined);
+});
+
+await teste('v81: depois de Fechado, um pedido de indicação (24h depois); quem já estava em Fechado não recebe', async () => {
+  const ctx = montar();
+  const antigo = lead({ id: 'antigo', whatsapp: '11988887777' });
+  const novo = lead({ id: 'novo', whatsapp: '11977776666' });
+  await abrir(ctx, antigo);
+  await abrir(ctx, novo);
+  ctx.store.leadsFechados = async () => [...ctx.store.leads.values()].filter((x) => x.status === 'fechado');
+  ctx.store.leads.get('antigo').status = 'fechado';
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, '1ª vez: só registra quem já estava em Fechado');
+  ctx.store.leads.get('novo').status = 'fechado';
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, 'acabou de fechar: espera 24h');
+  const depois = new Date(AGORA.getTime() + 25 * 3600000);
+  const antes = ctx.wa.enviados.length;
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: depois }), 1);
+  assert.equal(ctx.wa.enviados.length, antes + 1);
+  assert.match(ctx.wa.enviados.at(-1).texto, /Fico feliz que deu certo! Conhece mais alguém construindo que precise regularizar o INSS da obra\?$/);
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: new Date(depois.getTime() + 3600000) }), 0, 'uma vez só');
+  assert.ok(ctx.wa.enviados.every((m) => !(m.texto.includes('Fico feliz') && m.jid === ctx.store.conversas.find((x) => x.lead_id === 'antigo').jid)));
+});
+
+console.log('\nv82: kit de mensagens do curso');
+
+await teste('v82: "vou pensar" sem dia: no dia seguinte pergunta o ponto de dúvida (sem gastar crédito)', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'lead', texto: 'Vou pensar e te falo' });
+  await ctx.store.addMensagem({ conversa_id: c.id, direcao: 'bot', texto: 'Faz sentido, é uma decisão importante. Ficou alguma parte que não ficou clara?' });
+  envelhecer(ctx, 25);
+  const antes = ctx.client.chamadas.length;
+  assert.equal(await ctx.bot.processarFollowups({ agora: AGORA }), 1);
+  ctx.bot.pararTimers();
+  assert.match(ctx.wa.enviados.at(-1).texto, /Conseguiu pensar sobre a regularização da sua obra\? Qual ponto mais te deixou em dúvida\?$/);
+  assert.equal(ctx.client.chamadas.length, antes);
+});
+
+await teste('v82: "mais pra frente" com o mês: o retorno sai meses depois, mesmo em conversa antiga, com texto de reativação', async () => {
+  const ctx = montar();
+  const c = await abrir(ctx, lead());
+  ctx.store.conversasParaFollowup = async () => []; // conversa antiga demais para a régua normal
+  ctx.store.estados.retornos_combinados = JSON.stringify({ [c.id]: { data: '2027-03-01', criado: AGORA.getTime() } });
+  envelhecer(ctx, 24 * 120);
+  assert.equal(await ctx.bot.processarFollowups({ agora: new Date('2027-02-26T15:00:00Z') }), 0, 'antes do mês: nada');
+  assert.equal(await ctx.bot.processarFollowups({ agora: new Date('2027-03-01T15:00:00Z') }), 1);
+  assert.match(ctx.wa.enviados.at(-1).texto, /Como combinamos, estou te procurando agora\. Faz um tempo que conversamos sobre o INSS da sua obra: regularizar ainda está nos seus planos\?$/);
+  assert.equal(JSON.parse(ctx.store.estados.retornos_combinados)[c.id], undefined);
+});
+
+await teste('v82: cliente que volta depois de semanas: o prompt manda acolher sem cobrar e retomar', async () => {
+  const chamadas = [];
+  const cerebro = criarCerebro({ modelo: 'teste', config, client: { messages: { async create(p) { chamadas.push(p); return { content: [{ type: 'text', text: 'Que bom falar com você de novo! Retomando de onde paramos: você quer seguir?' }], stop_reason: 'end_turn' }; } } } });
+  const t = (d) => new Date(Date.parse('2026-12-09T15:00:00Z') - d * 86400000).toISOString();
+  const hist = [
+    { direcao: 'bot', texto: 'Ficou alguma dúvida?', criado_em: t(20) },
+    { direcao: 'lead', texto: 'oi, voltei', criado_em: t(0) },
+  ];
+  await cerebro.gerarResposta({ lead: lead(), historico: hist, ferramentas: {}, log: silencioso });
+  assert.match(chamadas[0].system, /# O CLIENTE VOLTOU DEPOIS DE 20 DIAS/);
+  const chamadas2 = [];
+  const c2 = criarCerebro({ modelo: 'teste', config, client: { messages: { async create(p) { chamadas2.push(p); return { content: [{ type: 'text', text: 'Ficou alguma dúvida?' }], stop_reason: 'end_turn' }; } } } });
+  await c2.gerarResposta({ lead: lead(), historico: [{ ...hist[0], criado_em: t(2) }, hist[1]], ferramentas: {}, log: silencioso });
+  assert.doesNotMatch(chamadas2[0].system, /O CLIENTE VOLTOU/);
+});
+
+await teste('v82: lembrete escrito pela Lia recebe os casos reais e a regra de trazer algo novo', async () => {
+  const chamadas = [];
+  const cerebro = criarCerebro({ modelo: 'teste', config, client: { messages: { async create(p) { chamadas.push(p); return { content: [{ type: 'text', text: 'Oi, Maria! Em outubro de 2025 um cliente pagou 73% a menos de INSS. Quer ver como fica na sua obra?' }], stop_reason: 'end_turn' }; } } } });
+  const r = await cerebro.gerarAcompanhamento({ lead: lead(), historico: [{ direcao: 'bot', texto: 'Oi' }], nivel: 2, log: silencioso });
+  assert.ok(r?.texto);
+  assert.match(chamadas[0].system, /CADA LEMBRETE TRAZ ALGO NOVO/);
+  assert.match(chamadas[0].system, /CASOS REAIS[\s\S]*MAIS PARECIDO/);
 });
 
 console.log(`\n${process.exitCode ? 'COM FALHAS' : 'Tudo certo'}: ${passou} testes passaram.\n`);
