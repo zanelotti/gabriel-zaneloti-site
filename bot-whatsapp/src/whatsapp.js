@@ -61,6 +61,39 @@ export function deveTratarUpsert(type, m, agora = Date.now()) {
   return h > 0 && agora - h <= JANELA_OFFLINE_MS;
 }
 
+/**
+ * v87 (09/12/2026, caso Giovanna): depois de uma queda 503 a Lia reconectou, respondeu uma mensagem e ficou "surda":
+ * o WhatsApp continuava entregando as mensagens dos clientes ao computador, mas o Baileys travava antes de passá-las
+ * à Lia (fila interna de mensagens presa), sem nenhuma queda. Só reiniciar resolvia.
+ * A vigia olha duas coisas e, se uma delas acontecer, abre uma conexão nova (as mensagens presas voltam do WhatsApp
+ * e a Lia responde):
+ *  - chegou mensagem do WhatsApp (pacote bruto) e em 2 minutos nenhuma foi entregue à Lia;
+ *  - a conexão diz que está ligada, mas há 3 minutos não chega nada do WhatsApp (nem o sinal de vida).
+ * Entre uma reconexão forçada e outra espera pelo menos 10 minutos.
+ */
+export const VIGIA_SEM_ENTREGA_MS = 2 * 60 * 1000;
+export const VIGIA_SEM_SINAL_MS = 3 * 60 * 1000;
+export const VIGIA_INTERVALO_MIN_MS = 10 * 60 * 1000;
+
+export function pareceSurda({ conectado, brutoSemEntregaDesde, ultimoSinal, ultimaForcada = 0, agora = Date.now() }) {
+  if (!conectado) return null;
+  if (agora - ultimaForcada < VIGIA_INTERVALO_MIN_MS) return null;
+  if (brutoSemEntregaDesde && agora - brutoSemEntregaDesde >= VIGIA_SEM_ENTREGA_MS) return 'mensagens chegaram do WhatsApp e não foram entregues à Lia';
+  if (ultimoSinal && agora - ultimoSinal >= VIGIA_SEM_SINAL_MS) return 'conexão aberta, mas sem nenhum sinal do WhatsApp';
+  return null;
+}
+
+/**
+ * v87: status (stories) dos contatos e canais não interessam à Lia e não passam mais pelo Baileys.
+ * Quedas de 09/12 (500 "Stream Errored (ack) class:status type:media" a cada ~50 min): depois de cada reconexão as
+ * mensagens dos clientes só chegavam na reconexão seguinte. Um status com mídia trava a fila de mensagens do Baileys
+ * e o WhatsApp acaba derrubando a conexão por causa dele. Ignorando esses endereços, o Baileys só confirma e descarta.
+ */
+export function ignorarNoBaileys(jid) {
+  const j = String(jid || '');
+  return j === 'status@broadcast' || j.endsWith('@broadcast') || j.endsWith('@newsletter');
+}
+
 /** Texto simples para o código de queda do WhatsApp (fica registrado em bot_estado.whatsapp_quedas). */
 export function motivoDaQueda(codigo, mensagem = '') {
   const nomes = {
@@ -123,6 +156,11 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
   let desconectadoDesde = Date.now(); // null enquanto conectado
   let tentativas = 0; // reconexões seguidas sem sucesso (espera cresce de 5 s até 2 min)
   let reconexaoAgendada = null;
+  // v87: vigia de recebimento (ver pareceSurda)
+  let brutoSemEntregaDesde = null;
+  let ultimoSinal = 0;
+  let ultimaForcada = 0;
+  let vigia = null;
 
   /**
    * Socket conectado para usar agora. Durante uma queda (o WhatsApp derruba a conexão de vez em quando) espera ele voltar,
@@ -331,9 +369,43 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
       browser: ['Assistente Gabriel Zaneloti', 'Chrome', '1.0.0'],
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      shouldIgnoreJid: ignorarNoBaileys, // v87: não processa status nem canais (travavam a fila de mensagens)
     });
 
     sock.ev.on('creds.update', saveCreds);
+
+    // v87: vigia de recebimento. Conta o que chega cru do WhatsApp e o que é entregue à Lia.
+    brutoSemEntregaDesde = null;
+    ultimoSinal = Date.now();
+    const meuSock = sock;
+    try {
+      meuSock.ws?.on?.('frame', () => {
+        if (sock === meuSock) ultimoSinal = Date.now();
+      });
+      meuSock.ws?.on?.('CB:message', () => {
+        if (sock === meuSock && brutoSemEntregaDesde === null) brutoSemEntregaDesde = Date.now();
+      });
+    } catch (e) {
+      log.warn(`[whatsapp] vigia de recebimento não ligou: ${e.message}`);
+    }
+    if (!vigia) {
+      vigia = setInterval(() => {
+        if (encerrando || !sock) return;
+        const motivo = pareceSurda({ conectado, brutoSemEntregaDesde, ultimoSinal, ultimaForcada });
+        if (!motivo) return;
+        ultimaForcada = Date.now();
+        log.error(`[whatsapp] a Lia parou de receber (${motivo}). Abrindo uma conexão nova.`);
+        Promise.resolve(aoQueda?.({ codigo: 'surda', motivo: 'a Lia parou de receber mensagens (conexão nova aberta sozinha)', detalhe: motivo })).catch(() => {});
+        conectado = false;
+        if (desconectadoDesde === null) desconectadoDesde = Date.now();
+        brutoSemEntregaDesde = null;
+        iniciar().catch((e) => {
+          log.error('[whatsapp] erro ao abrir a conexão nova:', e.message);
+          agendarReconexao();
+        });
+      }, 30000);
+      vigia.unref?.();
+    }
 
     sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
       if (qr) {
@@ -377,6 +449,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
     });
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (sock === meuSock) brutoSemEntregaDesde = null; // a fila do Baileys andou
       for (const m of messages) {
         try {
           if (!deveTratarUpsert(type, m)) continue;
@@ -438,6 +511,7 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
   async function encerrar() {
     encerrando = true;
     if (reconexaoAgendada) clearTimeout(reconexaoAgendada);
+    if (vigia) clearInterval(vigia);
     try {
       sock?.end?.(undefined);
     } catch {

@@ -16,7 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarSite } from '../src/site.js';
-import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda } from '../src/whatsapp.js';
+import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda, pareceSurda, ignorarNoBaileys } from '../src/whatsapp.js';
 import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
@@ -2183,6 +2183,21 @@ await teste('lembretes: 24h e 1h antes saem uma vez só; pós-consultoria e "nã
   assert.match(ultimo(), /novo horário/);
   assert.equal(ctx.wa.enviados.length - antes, 4);
   assert.ok(Object.keys(ctx.store.estados).some((k) => k.startsWith('lembrete:ag1:24h')), 'registrou antes de enviar');
+});
+
+await teste('v87: vigia de recebimento abre conexão nova quando a Lia fica surda (caso Giovanna 09/12)', () => {
+  const agora = Date.parse('2026-12-09T22:45:00Z');
+  const min = 60000;
+  assert.equal(pareceSurda({ conectado: true, brutoSemEntregaDesde: null, ultimoSinal: agora - 10000, agora }), null, 'tudo normal');
+  assert.match(pareceSurda({ conectado: true, brutoSemEntregaDesde: agora - 3 * min, ultimoSinal: agora - 10000, agora }), /não foram entregues/);
+  assert.equal(pareceSurda({ conectado: true, brutoSemEntregaDesde: agora - 60000, ultimoSinal: agora - 10000, agora }), null, 'espera 2 min');
+  assert.match(pareceSurda({ conectado: true, brutoSemEntregaDesde: null, ultimoSinal: agora - 4 * min, agora }), /sem nenhum sinal/);
+  assert.equal(pareceSurda({ conectado: false, brutoSemEntregaDesde: agora - 30 * min, ultimoSinal: agora - 30 * min, agora }), null, 'desconectado: a reconexão normal cuida');
+  assert.equal(pareceSurda({ conectado: true, brutoSemEntregaDesde: agora - 3 * min, ultimoSinal: agora, ultimaForcada: agora - 5 * min, agora }), null, 'no máximo uma a cada 10 min');
+  assert.equal(ignorarNoBaileys('status@broadcast'), true, 'status (stories) não passa pelo Baileys');
+  assert.equal(ignorarNoBaileys('123@newsletter'), true);
+  assert.equal(ignorarNoBaileys('5511945191383@s.whatsapp.net'), false, 'cliente passa');
+  assert.equal(ignorarNoBaileys('123456@lid'), false, 'cliente com LID passa');
 });
 
 await teste('call online marcada à mão no CRM: confirmação na hora com o link, lembretes com o link, uma vez só', async () => {
