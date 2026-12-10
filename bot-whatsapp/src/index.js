@@ -18,6 +18,7 @@ import { sincronizarTabelasDoSite } from './simulacao.js';
 import { criarStore } from './store.js';
 import { dormir } from './util.js';
 import { criarWhatsApp } from './whatsapp.js';
+import { criarChecador } from './checagem-whatsapp.js';
 import { prepararModelo } from './audio.js';
 
 // A biblioteca de criptografia do WhatsApp imprime blocos enormes ("Removing old closed session...", com chaves)
@@ -182,6 +183,11 @@ async function principal() {
   }, 30 * 1000);
   await painel.preparar(); // configurações e conhecimento vindos do CRM
   painel.iniciar();
+  // v90: o site pergunta se o número digitado na calculadora tem WhatsApp (ver checagem-whatsapp.js).
+  const checador = criarChecador({ store, wa, log });
+  setInterval(() => {
+    checador.processar().catch(() => {});
+  }, 1500);
   // Aprendizado automático: a cada 5 min lê as conversas em que o Gabriel respondeu e que ficaram paradas.
   setInterval(() => {
     if (!controle.parado()) aprendizado.processarPendentes().catch((e) => log.warn(`[aprendizado] ${e.message}`));

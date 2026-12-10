@@ -228,6 +228,15 @@ export function criarStore({ url, key }) {
       checar(await db.from('bot_estado').upsert({ chave, valor }), `gravar ${chave}`);
     },
 
+    /** v90: linhas de bot_estado cuja chave começa com o prefixo (pedidos de checagem de WhatsApp do site). */
+    async estadosComPrefixo(prefixo) {
+      return checar(await db.from('bot_estado').select('chave,valor').like('chave', `${prefixo}%`).limit(50), `estados ${prefixo}`) || [];
+    },
+
+    async apagarEstado(chave) {
+      checar(await db.from('bot_estado').delete().eq('chave', chave), `apagar ${chave}`);
+    },
+
     async gravarHeartbeat(obj) {
       checar(await db.from('bot_estado').upsert({ chave: 'heartbeat', valor: JSON.stringify(obj) }), 'sinal de vida');
     },

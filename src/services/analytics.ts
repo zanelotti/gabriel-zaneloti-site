@@ -43,6 +43,7 @@ export type AnalyticsEventName =
   | 'calculator_step_1_completed'
   | 'calculator_step_2_completed'
   | 'calculator_completed'
+  | 'whatsapp_sem_conta'
   | 'whatsapp_clicked'
   | 'faq_opened'
   | 'pdf_baixado'

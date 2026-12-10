@@ -214,7 +214,7 @@ export function Calculator({ embedded = false, onResultChange }: CalculatorProps
               </p>
             )}
             <button ref={botaoEnviarRef} type="submit" className="btn-primary w-full" disabled={isSubmitting}>
-              {isSubmitting ? 'Enviando...' : 'Ver o resultado da minha obra'}
+              {isSubmitting ? 'Conferindo...' : 'Ver o resultado da minha obra'}
             </button>
           </div>
           <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row sm:justify-between">

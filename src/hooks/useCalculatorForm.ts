@@ -4,6 +4,7 @@ import type { CalculatorData, CalculatorStepIndex, FormErrors, INSSResult } from
 import { validateAreas, validateContato, validateStep2 } from '@/utils/validation';
 import { calculateINSS } from '@/services/calculateINSS';
 import { leadService } from '@/services/leadService';
+import { temWhatsApp } from '@/services/checarWhatsapp';
 import { trackEvent } from '@/services/analytics';
 
 interface UseCalculatorFormReturn {
@@ -110,6 +111,17 @@ export function useCalculatorForm(): UseCalculatorFormReturn {
     }
 
     setIsSubmitting(true);
+    // v90: o número tem WhatsApp? Se a Lia disser que não, pede para corrigir (a Lia não conseguiria falar com a pessoa).
+    // Se não der para saber (Lia fora do ar, demora), segue normal: nunca trava a simulação.
+    const tem = await temWhatsApp(data.whatsapp);
+    if (tem === false) {
+      const erro = { whatsapp: 'Este número não tem WhatsApp. Confira o número, com DDD, para receber o resultado.' };
+      setErrors(erro);
+      setIsSubmitting(false);
+      trackEvent('whatsapp_sem_conta');
+      mostrarPrimeiroErro(erro);
+      return;
+    }
     // Cede o controle ao navegador por um instante antes do cálculo (síncrono e,
     // em geral, quase instantâneo) para garantir que o texto "Calculando..." do
     // botão apareça na tela antes de qualquer processamento — evita a sensação

@@ -21,6 +21,7 @@ import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
 import { citouHonorarios, MOTIVOS_PERDA, movidoAMao, podeMover, podeMudarCard } from '../src/funil.js';
+import { criarChecador, numeroParaChecar } from '../src/checagem-whatsapp.js';
 import { callManual, descreverQuando, lembreteDevido, MAX_FOLLOWUPS, montarFollowup, segurarAteOInicio, montarMensagemConsultoria, proximoFollowup } from '../src/acompanhamento.js';
 import { detectarOrigemSite, ehLeadExterno, montarBoasVindas, ORIGENS, origemDoLead, roteiroDaOrigem } from '../src/origem.js';
 import { mensagensDoParceiro, mensagemParaCliente } from '../src/parceiros.js';
@@ -2183,6 +2184,51 @@ await teste('lembretes: 24h e 1h antes saem uma vez só; pós-consultoria e "nã
   assert.match(ultimo(), /novo horário/);
   assert.equal(ctx.wa.enviados.length - antes, 4);
   assert.ok(Object.keys(ctx.store.estados).some((k) => k.startsWith('lembrete:ag1:24h')), 'registrou antes de enviar');
+});
+
+await teste('v90: site confere se o número tem WhatsApp (memória de 7 dias, limite por minuto e por visitante)', async () => {
+  assert.equal(numeroParaChecar('(11) 94519-1383'), '5511945191383');
+  assert.equal(numeroParaChecar('5511945191383'), '5511945191383');
+  assert.equal(numeroParaChecar('(11) 4519-1383'), '551145191383', 'fixo com DDD');
+  assert.equal(numeroParaChecar('945191383'), null, 'sem DDD');
+  assert.equal(numeroParaChecar('(11) 84519-1383'), null, 'celular sem o 9');
+  let t = Date.parse('2026-12-10T15:00:00Z');
+  const consultas = [];
+  const wa = { conectado: () => true, async resolverJid(n) { consultas.push(n); return n.endsWith('0000') ? null : `${n}@s.whatsapp.net`; } };
+  const estados = {};
+  const store = {
+    async estadosComPrefixo(p) { return Object.entries(estados).filter(([k]) => k.startsWith(p)).map(([chave, valor]) => ({ chave, valor })); },
+    async gravarEstado(k, v) { estados[k] = v; },
+    async apagarEstado(k) { delete estados[k]; },
+  };
+  const ch = criarChecador({ store, wa, log: { info() {}, warn() {} }, agora: () => t });
+  const pedir = (id, numero, ip = '1.1.1.1') => { estados[`whatsapp_checar:${id}`] = JSON.stringify({ numero, ip, em: new Date(t).toISOString() }); };
+  pedir('a', '(11) 94519-1383');
+  pedir('b', '(11) 99999-0000');
+  assert.equal(await ch.processar(), 2);
+  assert.equal(JSON.parse(estados['whatsapp_resposta:a']).tem, true);
+  assert.equal(JSON.parse(estados['whatsapp_resposta:b']).tem, false, 'sem WhatsApp');
+  assert.ok(!estados['whatsapp_checar:a'], 'pedido apagado');
+  pedir('c', '(11) 94519-1383');
+  await ch.processar();
+  assert.equal(consultas.length, 2, 'mesmo número: usa a memória, não pergunta de novo');
+  for (let i = 0; i < 5; i++) pedir(`ip${i}`, `(11) 9111${i}-1111`);
+  await ch.processar();
+  pedir('ipx', '(11) 92222-2222');
+  await ch.processar();
+  assert.equal(JSON.parse(estados['whatsapp_resposta:ipx']).tem, null, 'mesmo visitante passou de 6 por hora: não sabe');
+  for (let i = 0; i < 12; i++) pedir(`g${i}`, `(21) 9333${String(i).padStart(2, '0')}-111`, `ip-${i}`);
+  await ch.processar();
+  const nulos = Object.keys(estados).filter((k) => k.startsWith('whatsapp_resposta:g') && JSON.parse(estados[k]).tem === null).length;
+  assert.ok(nulos >= 1, 'limite de 12 por minuto no total');
+  t += 10 * 60000;
+  pedir('velho', '(11) 94444-4444');
+  estados['whatsapp_checar:velho'] = JSON.stringify({ numero: '(11) 94444-4444', em: new Date(t - 5 * 60000).toISOString() });
+  await ch.processar();
+  assert.ok(!estados['whatsapp_resposta:velho'], 'pedido velho é só apagado');
+  assert.ok(!Object.keys(estados).some((k) => k.startsWith('whatsapp_resposta:a')), 'respostas antigas são limpas');
+  const desligado = criarChecador({ store, wa: { conectado: () => false, resolverJid() { throw new Error('x'); } }, log: { info() {}, warn() {} } });
+  assert.equal(await desligado.checar('5511912345678'), null, 'WhatsApp fora: não sabe (o site deixa seguir)');
 });
 
 await teste('v87: vigia de recebimento abre conexão nova quando a Lia fica surda (caso Giovanna 09/12)', () => {
