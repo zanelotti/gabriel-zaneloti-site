@@ -6,6 +6,7 @@ import { crmLeadService } from '@/services/crmService';
 import { formatArea, formatCurrency, formatDateBR } from '@/utils/formatters';
 import { STATUS_STYLES } from './statusStyles';
 import { AgendarCallForm } from './AgendarCallForm';
+import { honorarioDaEconomia, honorarioDoLead } from './honorario';
 
 interface LeadDetailModalProps {
   lead: Lead;
@@ -31,7 +32,7 @@ export function LeadDetailModal({ lead, onClose, onChange }: LeadDetailModalProp
 
   const valorFechadoNumerico = parseValor(valorFechado);
   const honorariosSugeridos =
-    valorFechadoNumerico !== null ? Math.round(valorFechadoNumerico * 0.12 * 100) / 100 : null;
+    valorFechadoNumerico !== null ? honorarioDaEconomia(valorFechadoNumerico, lead.responsavel) : null;
 
   const handleSave = async () => {
     setSaving(true);
@@ -130,9 +131,9 @@ export function LeadDetailModal({ lead, onClose, onChange }: LeadDetailModalProp
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase text-navy-400">Honorários estimados (12%)</p>
+            <p className="text-xs font-semibold uppercase text-navy-400">Honorários estimados</p>
             <p className="font-medium text-navy-800">
-              {lead.economiaEstimada !== null ? formatCurrency(lead.economiaEstimada * 0.12) : '—'}
+              {honorarioDoLead(lead) !== null ? formatCurrency(honorarioDoLead(lead) ?? 0) : '—'}
             </p>
           </div>
           <div>
@@ -216,7 +217,7 @@ export function LeadDetailModal({ lead, onClose, onChange }: LeadDetailModalProp
                   onClick={() => setHonorarios(honorariosSugeridos.toString())}
                   className="mt-1.5 text-xs font-medium text-accent-700 hover:underline"
                 >
-                  Usar sugestão (12%): {formatCurrency(honorariosSugeridos)}
+                  Usar sugestão: {formatCurrency(honorariosSugeridos)}
                 </button>
               )}
             </div>

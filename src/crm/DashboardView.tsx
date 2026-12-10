@@ -5,6 +5,7 @@ import { formatCurrency, formatPercent } from '@/utils/formatters';
 import { StatTile } from './charts/StatTile';
 import { HorizontalBarChart, type HorizontalBarDatum } from './charts/HorizontalBarChart';
 import { MonthlyColumnChart, type MonthlyDatum } from './charts/MonthlyColumnChart';
+import { honorarioDoLead } from './honorario';
 import { STATUS_STYLES } from './statusStyles';
 
 interface DashboardViewProps {
@@ -28,7 +29,7 @@ export function DashboardView({ leads }: DashboardViewProps) {
   const valorTotalFechado = fechados.reduce((sum, l) => sum + (l.valorFechado ?? 0), 0);
   const honorariosTotais = fechados.reduce((sum, l) => sum + (l.honorarios ?? 0), 0);
 
-  // Honorários estimados (12% da economia) dos leads ainda em aberto — dá uma
+  // Honorários estimados (12% da economia, mínimo R$ 800 PF; PJ R$ 1.000 + 12%) dos leads ainda em aberto — dá uma
   // ideia do potencial do funil, diferente de "Meus honorários" (valor real,
   // só preenchido quando o lead já está fechado). Não conta leads "sem
   // resposta" nem "perdido".
@@ -37,7 +38,7 @@ export function DashboardView({ leads }: DashboardViewProps) {
       const status = l.status ?? 'novo';
       return status !== 'fechado' && status !== 'perdido' && status !== 'sem_resposta' && l.economiaEstimada !== null;
     })
-    .reduce((sum, l) => sum + (l.economiaEstimada ?? 0) * 0.12, 0);
+    .reduce((sum, l) => sum + (honorarioDoLead(l) ?? 0), 0);
 
   const agora = new Date();
   const inicioDoMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
@@ -130,7 +131,7 @@ export function DashboardView({ leads }: DashboardViewProps) {
         <StatTile label="Valor fechado" value={formatCurrency(valorTotalFechado)} accent="accent" />
         <StatTile label="Meus honorários" value={formatCurrency(honorariosTotais)} accent="accent" />
         <StatTile
-          label="Honorários em aberto (12% est.)"
+          label="Honorários em aberto (est.)"
           value={formatCurrency(honorariosPotenciais)}
           hint="Leads ainda não fechados"
         />

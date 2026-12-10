@@ -1,5 +1,6 @@
 import type { DragEvent } from 'react';
 import type { Lead } from '@/types/lead';
+import { honorarioDoLead } from './honorario';
 import { formatCurrency } from '@/utils/formatters';
 
 interface LeadCardProps {
@@ -68,7 +69,7 @@ export function LeadCard({ lead, onClick, onDragStart, onDragEnd, isDragging }: 
           </div>
           <div className="min-w-0">
             <dt className="text-[10px] uppercase tracking-wide text-navy-400">Honorário</dt>
-            <dd className="whitespace-nowrap text-xs font-bold tabular-nums text-navy-700">{formatCurrency(lead.economiaEstimada * 0.12)}</dd>
+            <dd className="whitespace-nowrap text-xs font-bold tabular-nums text-navy-700">{formatCurrency(honorarioDoLead(lead) ?? 0)}</dd>
           </div>
         </dl>
       )}
