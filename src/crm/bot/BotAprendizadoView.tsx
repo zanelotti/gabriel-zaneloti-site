@@ -34,7 +34,9 @@ export function BotAprendizadoView({ config, onChange }: BotAprendizadoViewProps
 
   useEffect(() => {
     void carregar();
-    const t = setInterval(() => void carregar(), 60000);
+    const t = setInterval(() => {
+      if (!document.hidden) void carregar();
+    }, 60000);
     return () => clearInterval(t);
   }, [carregar]);
 

@@ -240,7 +240,10 @@ function ConversaChat({ conversa, lead, nome, onChange, onApagada }: ConversaCha
 
   useEffect(() => {
     void carregar();
-    const t = setInterval(() => void carregar(), 5000);
+    // v91 (banda do Supabase): só com a aba do CRM na tela.
+    const t = setInterval(() => {
+      if (!document.hidden) void carregar();
+    }, 8000);
     return () => clearInterval(t);
   }, [carregar]);
 

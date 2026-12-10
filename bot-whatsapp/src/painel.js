@@ -169,13 +169,32 @@ export function criarPainel({ store, wa, bot, config, conhecimento, conhecimento
     }
   }
 
+  /**
+   * v91 (10/12/2026, e-mail do Supabase: passou da cota de banda do plano grátis): antes a Lia baixava TODO o conhecimento
+   * e TODO o aprendizado a cada 15 s (~5.800 vezes por dia). Agora pergunta só "mudou alguma coisa?" (quantidade de linhas
+   * + última alteração, resposta de poucos bytes) e baixa tudo só quando mudou, ou a cada 30 min por segurança.
+   */
+  const assinaturas = { conhecimento: null, aprendizado: null };
+  let ultimaCargaCompleta = 0;
+  async function mudou(tabela, filtro) {
+    if (typeof store.assinatura !== 'function') return true;
+    const a = await store.assinatura(tabela, filtro);
+    if (a !== null && a === assinaturas[tabela.replace('bot_', '')]) return false;
+    assinaturas[tabela.replace('bot_', '')] = a;
+    return true;
+  }
+
   async function sincronizar() {
     try {
       const linha = await store.lerConfigRemota();
       if (linha) aplicarConfigRemota(config, linha);
-      const linhas = await store.listarConhecimento();
-      if (linhas) Object.assign(conhecimento, montarConhecimentoDeLinhas(linhas));
-      if (aprendizado && store.listarAprendizado) {
+      const forcar = agora() - ultimaCargaCompleta > 30 * 60 * 1000;
+      if (forcar) ultimaCargaCompleta = agora();
+      if ((await mudou('bot_conhecimento')) || forcar) {
+        const linhas = await store.listarConhecimento();
+        if (linhas) Object.assign(conhecimento, montarConhecimentoDeLinhas(linhas));
+      }
+      if (aprendizado && store.listarAprendizado && ((await mudou('bot_aprendizado', { ativo: true })) || forcar)) {
         const itens = await store.listarAprendizado();
         if (itens) Object.assign(aprendizado, criarIndiceAprendizado(itens));
       }

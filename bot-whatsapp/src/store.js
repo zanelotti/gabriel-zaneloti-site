@@ -329,6 +329,15 @@ export function criarStore({ url, key }) {
       );
     },
 
+    /** v91: "impressão digital" barata da tabela (quantas linhas + última alteração), para só baixar tudo quando mudou. */
+    async assinatura(tabela, filtro = {}) {
+      let q = db.from(tabela).select('atualizado_em', { count: 'exact' });
+      for (const [k, v] of Object.entries(filtro)) q = q.eq(k, v);
+      const r = await q.order('atualizado_em', { ascending: false }).limit(1);
+      if (r.error) return null;
+      return `${r.count ?? '?'}|${r.data?.[0]?.atualizado_em ?? ''}`;
+    },
+
     async listarAprendizado() {
       return checar(await db.from('bot_aprendizado').select('*').eq('ativo', true).order('id', { ascending: true }).limit(2000), 'aprendizado');
     },

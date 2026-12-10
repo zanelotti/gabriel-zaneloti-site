@@ -776,10 +776,20 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     return n;
   }
 
+  /**
+   * v91 (Supabase passou da cota de banda): o bot procura leads novos a cada 5 s. Antes buscava desde o dia em que a Lia
+   * foi instalada e baixava de novo, toda vez, até 25 leads antigos parados em "Novo" (com o detalhamento do cálculo).
+   * Lead com mais de MAX_IDADE_LEAD_HORAS nunca recebe abertura (ver abrirConversa), então só busca essa janela.
+   */
+  function janelaDeLeads() {
+    const limite = new Date(Date.now() - (config.maxIdadeLeadHoras + 1) * 3600 * 1000).toISOString();
+    return inicioDoBot > limite ? inicioDoBot : limite;
+  }
+
   async function processarNovosLeads() {
     if (parado() || !wa.conectado()) return;
     inicioDoBot ??= await store.inicioDoBot();
-    const leads = await store.leadsNovos(inicioDoBot);
+    const leads = await store.leadsNovos(janelaDeLeads());
     for (const lead of leads) {
       if (vistos.has(lead.id)) continue;
       vistos.add(lead.id);
@@ -803,7 +813,7 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
   async function processarNovosEbooks() {
     if (parado() || !wa.conectado()) return 0;
     inicioDoBot ??= await store.inicioDoBot();
-    const lista = await store.ebooksNovos(inicioDoBot);
+    const lista = await store.ebooksNovos(janelaDeLeads());
     let criados = 0;
     for (const g of lista) {
       const chave = `ebook:${g.id}`;

@@ -41,7 +41,7 @@ export function BotView({ leads }: BotViewProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Dados "vivos": status, configuração e lista de conversas (a cada 6 s).
+  // Dados "vivos": status, configuração e lista de conversas (a cada 20 s, só com a aba na tela).
   const loadLive = useCallback(async () => {
     try {
       const [cfg, hb, convs] = await Promise.all([
@@ -64,7 +64,7 @@ export function BotView({ leads }: BotViewProps) {
     }
   }, []);
 
-  // Dados pesados (histórico de mensagens e consumo): a cada 60 s.
+  // Dados pesados (histórico de mensagens e consumo): a cada 5 min, só com a aba na tela.
   const loadHeavy = useCallback(async () => {
     try {
       const [msgs, consumo] = await Promise.all([
@@ -81,8 +81,13 @@ export function BotView({ leads }: BotViewProps) {
   useEffect(() => {
     void loadLive();
     void loadHeavy();
-    const live = setInterval(() => void loadLive(), 6000);
-    const heavy = setInterval(() => void loadHeavy(), 60000);
+    // v91 (banda do Supabase): só atualiza com a aba do CRM aberta na tela, e com menos frequência.
+    const live = setInterval(() => {
+      if (!document.hidden) void loadLive();
+    }, 20000);
+    const heavy = setInterval(() => {
+      if (!document.hidden) void loadHeavy();
+    }, 5 * 60000);
     return () => {
       clearInterval(live);
       clearInterval(heavy);

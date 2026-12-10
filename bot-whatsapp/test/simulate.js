@@ -1821,6 +1821,31 @@ await teste('painel: sincronizar carrega o aprendizado ativo no índice e o conf
   assert.equal(configParaLinha({ ...cfg, aprendizadoAtivo: true }).aprendizado_ativo, true);
 });
 
+await teste('v91: o painel só baixa conhecimento e aprendizado de novo quando mudaram (banda do Supabase)', async () => {
+  const store = criarStoreMemoria();
+  store.aprendizado.push({ id: 1, ativo: true, ...itemBom });
+  let t = Date.parse('2026-12-10T15:00:00Z');
+  let assin = { bot_conhecimento: '3|a', bot_aprendizado: '1|a' };
+  store.assinatura = async (tabela) => assin[tabela];
+  let cargas = 0;
+  const original = store.listarConhecimento.bind(store);
+  store.listarConhecimento = async () => { cargas += 1; return original(); };
+  const cfg = { ...config, ativo: true, listaTeste: [], horarioInicio: '08:00', horarioFim: '20:00', cambio: 5.5, arquivoParar: 'x.txt', aprendizadoAtivo: true };
+  const indice = { buscar: () => [], total: 0 };
+  const p = criarPainel({ store, wa: criarWaFalso(), bot: {}, config: cfg, conhecimento: { texto: '', valores: [], arquivos: [] }, aprendizado: indice, log: silencioso, controle: criarControleDePausa(cfg), agora: () => t });
+  await p.sincronizar();
+  assert.equal(cargas, 1);
+  for (let i = 0; i < 10; i++) { t += 15000; await p.sincronizar(); }
+  assert.equal(cargas, 1, 'nada mudou: não baixa de novo');
+  assin = { ...assin, bot_conhecimento: '3|b' };
+  t += 15000;
+  await p.sincronizar();
+  assert.equal(cargas, 2, 'Gabriel editou no CRM: baixa');
+  t += 31 * 60000;
+  await p.sincronizar();
+  assert.equal(cargas, 3, 'a cada 30 min baixa por segurança');
+});
+
 console.log('\nQuadro do CRM (cards)');
 
 await teste('regras do funil: só avança, lateral em "sem resposta", fechado e perdido protegidos', () => {
