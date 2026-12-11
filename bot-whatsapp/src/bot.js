@@ -10,6 +10,7 @@
  *      Claude e envia. O Claude pode agendar a consultoria, passar para o Gabriel ou encerrar.
  *   4. Se o Gabriel responder à mão numa conversa, o bot se cala nela.
  */
+export const MARCA_SERVICO_CONCLUIDO = '[Serviço concluído';
 import { COLUNAS_COM_ACOMPANHAMENTO, horaDeBrasilia, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgChecarNumero, msgReativacao, MARCA_REATIVACAO, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, callManual, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
 import { citouNumerosDoCalculo, dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
@@ -594,6 +595,9 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
    * (programa de parceiros). Sai 24h depois de a Lia ver o card em Fechado, no horário das mensagens automáticas.
    * Na primeira vez que roda, os clientes que JÁ estavam em Fechado ficam de fora (não recebem nada).
    */
+  /** v92: marca que o CRM grava nas anotações quando o Gabriel toca em "Serviço concluído". */
+  const servicoConcluido = (notas) => String(notas || '').includes(MARCA_SERVICO_CONCLUIDO);
+
   async function processarIndicacoes({ agora = new Date() } = {}) {
     if (config.followupAtivo === false || parado() || !wa.conectado() || typeof store.leadsFechados !== 'function') return 0;
     let estado;
@@ -613,6 +617,9 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     let enviados = 0;
     for (const lead of fechados) {
       if (feitos.has(lead.id)) continue;
+      // v92 (Gabriel, 11/12, caso Cleverson): Fechado não quer dizer serviço pronto. A indicação só é pedida depois que o
+      // Gabriel marca "Serviço concluído" no card do CRM (marca nas anotações) e nunca em conversa que está com ele.
+      if (!servicoConcluido(lead.notas)) continue;
       if (!vistos[lead.id]) {
         vistos[lead.id] = agora.getTime();
         mudou = true;
@@ -623,7 +630,10 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
       delete vistos[lead.id];
       mudou = true;
       const conversa = await store.conversaPorLead(lead.id);
-      if (!conversa || conversa.estado === 'optout' || foraDaListaTeste(conversa.telefone)) continue;
+      if (!conversa || conversa.estado !== 'ativa' || foraDaListaTeste(conversa.telefone)) {
+        if (conversa?.estado === 'humano') log.info(`[bot] indicação de ${lead.nome || lead.id} não enviada: a conversa está com o Gabriel.`);
+        continue;
+      }
       const texto = msgIndicacao({ lead, nomeContato: conversa.nome_contato || '' });
       if (!validarSaida(texto, lead).ok) continue;
       try {

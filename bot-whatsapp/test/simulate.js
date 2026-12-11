@@ -4153,7 +4153,19 @@ await teste('v81: depois de Fechado, um pedido de indicação (24h depois); quem
   ctx.store.leads.get('antigo').status = 'fechado';
   assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, '1ª vez: só registra quem já estava em Fechado');
   ctx.store.leads.get('novo').status = 'fechado';
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, 'acabou de fechar: espera 24h');
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0);
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: new Date(AGORA.getTime() + 30 * 3600000) }), 0, 'v92: Fechado sem "Serviço concluído" não pede indicação');
+  ctx.store.leads.get('novo').notas = 'contrato assinado\n[Serviço concluído 11/12]';
+  const cv = ctx.store.conversas.find((x) => x.lead_id === 'novo');
+  cv.estado = 'humano';
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, 'acabou de marcar: espera 24h');
+  assert.equal(await ctx.bot.processarIndicacoes({ agora: new Date(AGORA.getTime() + 25 * 3600000) }), 0, 'v92: conversa com o Gabriel: não manda');
+  // nova tentativa com conversa devolvida à Lia
+  const estado = JSON.parse(ctx.store.estados.indicacoes);
+  estado.feitos = estado.feitos.filter((x) => x !== 'novo');
+  estado.vistos.novo = AGORA.getTime();
+  ctx.store.estados.indicacoes = JSON.stringify(estado);
+  cv.estado = 'ativa';
   const depois = new Date(AGORA.getTime() + 25 * 3600000);
   const antes = ctx.wa.enviados.length;
   assert.equal(await ctx.bot.processarIndicacoes({ agora: depois }), 1);

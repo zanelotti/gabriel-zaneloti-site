@@ -357,7 +357,7 @@ export function criarStore({ url, key }) {
 
     /** v81: clientes com o card em Fechado (para o pedido de indicação). */
     async leadsFechados() {
-      return checar(await db.from('leads').select('id,nome,status,responsavel,whatsapp').eq('status', 'fechado').limit(2000), 'leads fechados') || [];
+      return checar(await db.from('leads').select('id,nome,status,responsavel,whatsapp,notas').eq('status', 'fechado').limit(2000), 'leads fechados') || [];
     },
 
     async conversasParaFollowup() {

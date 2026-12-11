@@ -196,7 +196,7 @@ async function principal() {
   setInterval(() => {
     bot.marcarSemResposta(24).catch((e) => log.warn(`[funil] ${e.message}`));
     bot.processarFollowups().catch((e) => log.warn(`[acompanhamento] ${e.message}`));
-    bot.processarIndicacoes().catch((e) => log.warn(`[indicacao] ${e.message}`));
+    // v93 (Gabriel, 11/12): pedido de indicação automático DESLIGADO. Ele pede à mão (processarIndicacoes não é chamado).
     bot.processarReativacoes().catch((e) => log.warn(`[reativacao] ${e.message}`));
     bot.retomarPendentes({ minimoMs: 3 * 60 * 1000, motivo: '(rede de segurança)' }).catch((e) => log.warn(`[bot] ${e.message}`));
   }, 10 * 60 * 1000);
