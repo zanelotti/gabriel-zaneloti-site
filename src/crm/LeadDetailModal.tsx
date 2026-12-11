@@ -6,7 +6,7 @@ import { crmLeadService } from '@/services/crmService';
 import { formatArea, formatCurrency, formatDateBR } from '@/utils/formatters';
 import { STATUS_STYLES } from './statusStyles';
 import { AgendarCallForm } from './AgendarCallForm';
-import { honorarioDaEconomia, honorarioDoLead } from './honorario';
+import { GUIA_MENSAL, honorarioDaEconomia, honorarioDoLead, planoAndamento } from './honorario';
 
 interface LeadDetailModalProps {
   lead: Lead;
@@ -22,6 +22,8 @@ export function LeadDetailModal({ lead, onClose, onChange }: LeadDetailModalProp
   const [motivoPerda, setMotivoPerda] = useState<MotivoPerda | ''>(lead.motivoPerda ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const plano = planoAndamento(lead);
 
   const parseValor = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -136,6 +138,18 @@ export function LeadDetailModal({ lead, onClose, onChange }: LeadDetailModalProp
               {honorarioDoLead(lead) !== null ? formatCurrency(honorarioDoLead(lead) ?? 0) : '—'}
             </p>
           </div>
+          {plano && (
+            <div className="col-span-2">
+              <p className="text-xs font-semibold uppercase text-navy-400">Pagamento (obra em andamento)</p>
+              <p className="font-medium text-navy-800">
+                {plano.parcelas}x de {formatCurrency(plano.valorParcela)} por mês a partir da assinatura
+                {plano.mesesSoGuia > 0
+                  ? `, depois ${formatCurrency(GUIA_MENSAL)}/mês de guia (${plano.mesesSoGuia} ${plano.mesesSoGuia === 1 ? 'mês' : 'meses'} até o fim previsto)`
+                  : ''}
+                . Se a obra atrasar: {formatCurrency(GUIA_MENSAL)} por mês de guia a mais.
+              </p>
+            </div>
+          )}
           <div>
             <p className="text-xs font-semibold uppercase text-navy-400">Recebido em</p>
             <p className="font-medium text-navy-800">

@@ -3,7 +3,7 @@
  * bot pretende enviar. Nada sai para o lead sem passar por `validarSaida`.
  */
 
-import { calcularHonorario, HONORARIO_BASE_PJ, HONORARIO_MINIMO_PF, obraEmAndamento } from './util.js';
+import { calcularHonorario, HONORARIO_BASE_PJ, HONORARIO_MINIMO_PF, obraEmAndamento, valoresDoPlanoAndamento } from './util.js';
 import { semSimulacao } from './origem.js';
 
 /** O lead pediu para não receber mais mensagens? */
@@ -97,6 +97,7 @@ export function valoresPermitidos(lead) {
   } else {
     extras.push(HONORARIO_MINIMO_PF); // sem economia estimada: pode explicar a regra do valor mínimo (R$ 800)
   }
+  extras.push(...valoresDoPlanoAndamento(lead)); // v94: parcelas da obra em andamento e R$ 100 da guia
   return [lead.inss_estimado, lead.economia_estimada, lead.valor_apos_reducao, ...extras]
     .map((v) => (v === null || v === undefined ? NaN : Number(v)))
     .filter((v) => Number.isFinite(v));

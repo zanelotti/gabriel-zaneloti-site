@@ -162,6 +162,54 @@ export function recapituloDosGanhos(lead) {
     : 'Recapitulando: você paga só o INSS que a normativa exige, sai com a obra regularizada, com a CND para averbar, vender ou financiar, e não precisa correr atrás de nada, o Gabriel cuida de tudo.';
 }
 
+/**
+ * v94 (Gabriel, 11/12): honorário de OBRA EM ANDAMENTO (pessoa física). O total é o mesmo (12% da economia, mínimo R$ 800),
+ * mas é pago por mês, nos meses que faltam da obra depois da assinatura, com parcela mínima de R$ 200 (se a divisão der
+ * menos, são menos parcelas de R$ 200). Quando as parcelas acabam e ainda há guia para emitir (meses que faltam ou atraso
+ * da obra), cobra R$ 100 por mês de guia. Ex.: R$ 800 em 10 meses = 4x R$ 200 + 6x R$ 100; R$ 3.600 em 12 meses = 12x R$ 300.
+ */
+export const PARCELA_MINIMA_ANDAMENTO = 200;
+export const GUIA_MENSAL = 100;
+
+/** Meses do mês seguinte ao de hoje até o mês do fim da obra (inclusive). Mínimo 1. null sem data de fim. */
+export function mesesQueFaltam(dataFim, hoje = new Date().toISOString().slice(0, 10)) {
+  const m = String(dataFim || '').match(/^(\d{4})-(\d{2})/);
+  if (!m) return null;
+  const h = String(hoje).match(/^(\d{4})-(\d{2})/);
+  const n = (Number(m[1]) * 12 + Number(m[2])) - (Number(h[1]) * 12 + Number(h[2]));
+  return Math.max(1, n);
+}
+
+export function planoAndamento(lead, hoje = new Date().toISOString().slice(0, 10)) {
+  if (lead?.responsavel === 'PJ' || !obraEmAndamento(lead, hoje)) return null;
+  const h = calcularHonorario(lead);
+  const meses = mesesQueFaltam(lead?.data_fim, hoje);
+  if (!h.economiaConhecida || !meses) return { generico: true };
+  const total = h.valor;
+  const parcelas = Math.max(1, Math.min(meses, Math.floor(total / PARCELA_MINIMA_ANDAMENTO)));
+  const valor = Math.round(total / parcelas);
+  const [ano, mes] = String(lead.data_fim).split('-');
+  return { generico: false, total, meses, parcelas, valor, mesesSoGuia: meses - parcelas, fim: `${mes}/${ano}` };
+}
+
+/**
+ * Frase do pagamento para obra em andamento (substitui à vista / 50-50 / cartão). Gabriel (11/12): na conversa só as
+ * parcelas; a regra dos R$ 100 por mês de guia depois das parcelas (e no atraso) fica só no contrato, para não confundir.
+ */
+export function textoPlanoAndamento(p) {
+  if (!p) return '';
+  if (p.generico) return 'Como a obra está em andamento, o honorário é pago em parcelas mensais que acompanham a obra.';
+  if (p.parcelas === 1) return 'Como a obra está em andamento, o honorário é pago na assinatura do contrato.';
+  return `Como a obra está em andamento, o pagamento acompanha a obra: ${p.parcelas}x de ${formatarReaisInteiros(p.valor)}, uma por mês a partir da assinatura.`;
+}
+
+/** Valores em reais que o plano de obra em andamento pode citar (a trava de valores precisa conhecer). */
+export function valoresDoPlanoAndamento(lead) {
+  const p = planoAndamento(lead);
+  if (!p) return [];
+  return p.generico ? [] : [p.valor];
+}
+
 export function mensagemInvestimento(lead, { externo = false, prazo = '' } = {}) {
   const cobre = 'e cobre o processo inteiro, do cadastro no CNO até a certidão';
   const h = calcularHonorario(lead);
@@ -179,7 +227,9 @@ export function mensagemInvestimento(lead, { externo = false, prazo = '' } = {})
   }
   const recap = externo ? '' : `${recapituloDosGanhos(lead)} `;
   const segura = prazo ? ` Consigo manter esse valor até ${prazo}.` : '';
-  return `${recap}${frase} ${FORMAS_PAGAMENTO}${segura}\n\n${PERGUNTA_FECHAMENTO}`;
+  const plano = !externo ? planoAndamento(lead) : null;
+  const pagamento = plano ? textoPlanoAndamento(plano) : FORMAS_PAGAMENTO;
+  return `${recap}${frase} ${pagamento}${segura}\n\n${PERGUNTA_FECHAMENTO}`;
 }
 
 /**

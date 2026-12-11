@@ -4175,6 +4175,28 @@ await teste('v81: depois de Fechado, um pedido de indicação (24h depois); quem
   assert.ok(ctx.wa.enviados.every((m) => !(m.texto.includes('Fico feliz') && m.jid === ctx.store.conversas.find((x) => x.lead_id === 'antigo').jid)));
 });
 
+await teste('v94: honorário de obra em andamento por mês (parcela mínima R$ 200); na conversa só as parcelas', async () => {
+  const { planoAndamento, textoPlanoAndamento, mensagemInvestimento } = await import('../src/util.js');
+  const hoje = '2026-12-11';
+  const sp = (t) => t.replace(/\s/g, ' ');
+  const l = (eco, fim, extra = {}) => lead({ responsavel: 'PF', situacao: 'em_construcao', economia_estimada: eco, data_fim: fim, ...extra });
+  const p800 = planoAndamento(l(5000, '2027-10'), hoje);
+  assert.deepEqual([p800.parcelas, p800.valor, p800.mesesSoGuia], [4, 200, 6], 'R$ 800 em 10 meses = 4x R$ 200 (+6 meses de guia no contrato)');
+  const grande = planoAndamento(l(30000, '2027-12'), hoje);
+  assert.deepEqual([grande.parcelas, grande.valor], [12, 300], 'R$ 3.600 em 12 meses = 12x R$ 300');
+  assert.ok(sp(textoPlanoAndamento(grande)).includes('12x de R$ 300'));
+  assert.ok(!/100|guia|atras/.test(textoPlanoAndamento(p800)), 'regra da guia fica só no contrato');
+  assert.equal(planoAndamento(l(5000, '2025-01', { situacao: 'concluida' }), hoje), null, 'obra pronta: como hoje');
+  assert.equal(planoAndamento(l(5000, '2027-10', { responsavel: 'PJ' }), hoje), null, 'empresa: como hoje');
+  assert.equal(planoAndamento(l(5000, null), hoje).generico, true);
+  const andamento = l(5000, '2028-10');
+  const m = mensagemInvestimento(andamento, {});
+  assert.ok(sp(m).includes('4x de R$ 200'));
+  assert.ok(!/6x sem juros|à vista/.test(m), 'obra em andamento não oferece cartão nem à vista');
+  assert.equal(validarSaida(m.split('\n\n')[0], andamento).ok, true, 'a trava aceita o valor da parcela');
+  assert.ok(mensagemInvestimento(l(5000, '2025-01', { situacao: 'concluida' }), {}).includes('6x sem juros'), 'obra pronta continua com as formas de hoje');
+});
+
 console.log('\nv82: kit de mensagens do curso');
 
 await teste('v82: "vou pensar" sem dia: no dia seguinte pergunta o ponto de dúvida (sem gastar crédito)', async () => {
