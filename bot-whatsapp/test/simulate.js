@@ -16,7 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarSite } from '../src/site.js';
-import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda, pareceSurda, ignorarNoBaileys } from '../src/whatsapp.js';
+import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda, pareceSurda, ignorarNoBaileys, formasDoNumero } from '../src/whatsapp.js';
 import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
@@ -2254,6 +2254,26 @@ await teste('v90: site confere se o número tem WhatsApp (memória de 7 dias, li
   assert.ok(!Object.keys(estados).some((k) => k.startsWith('whatsapp_resposta:a')), 'respostas antigas são limpas');
   const desligado = criarChecador({ store, wa: { conectado: () => false, resolverJid() { throw new Error('x'); } }, log: { info() {}, warn() {} } });
   assert.equal(await desligado.checar('5511912345678'), null, 'WhatsApp fora: não sabe (o site deixa seguir)');
+});
+
+await teste('v95: número com e sem o nono dígito (conta antiga do WhatsApp, caso Marcio 41 9707-7836)', () => {
+  assert.deepEqual(formasDoNumero('5541997077836'), ['5541997077836', '554197077836']);
+  assert.deepEqual(formasDoNumero('554197077836'), ['554197077836', '5541997077836'], 'celular digitado sem o 9');
+  assert.deepEqual(formasDoNumero('554133334444'), ['554133334444'], 'fixo: só como veio');
+});
+
+await teste('v95: devolver conversa marcada "sem WhatsApp" confere o número de novo e religa', async () => {
+  const ctx = montar();
+  const l = lead({ id: 'marcio', whatsapp: '41997077836' });
+  ctx.store.leads.set(l.id, l);
+  const c = await ctx.store.criarConversa({ lead_id: l.id, telefone: '5541997077836', jid: null, estado: 'encerrada', observacao: 'número não está no WhatsApp' });
+  await ctx.bot.devolver(c.id);
+  const depois = ctx.store.conversas.find((x) => x.id === c.id);
+  assert.equal(depois.estado, 'ativa');
+  assert.ok(depois.jid, 'ganhou o WhatsApp');
+  ctx.wa.resolverJid = async () => null;
+  const c2 = await ctx.store.criarConversa({ lead_id: 'outro', telefone: '5541988887777', jid: null, estado: 'encerrada', observacao: 'número não está no WhatsApp' });
+  await assert.rejects(() => ctx.bot.devolver(c2.id), /continua sem WhatsApp/);
 });
 
 await teste('v87: vigia de recebimento abre conexão nova quando a Lia fica surda (caso Giovanna 09/12)', () => {

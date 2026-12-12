@@ -94,6 +94,18 @@ export function ignorarNoBaileys(jid) {
   return j === 'status@broadcast' || j.endsWith('@broadcast') || j.endsWith('@newsletter');
 }
 
+/**
+ * v95: formas de procurar um celular brasileiro no WhatsApp. Primeiro como veio; depois a outra forma do nono dígito
+ * (há contas antigas registradas com 8 dígitos, ex.: 55 41 9707-7836, que não aparecem como 55 41 99707-7836).
+ */
+export function formasDoNumero(telefone55) {
+  const d = String(telefone55 || '').replace(/\D/g, '');
+  const formas = [d];
+  if (/^55\d{2}9[6-9]\d{7}$/.test(d)) formas.push(d.slice(0, 4) + d.slice(5)); // com 9 -> sem 9
+  else if (/^55\d{2}[6-9]\d{7}$/.test(d)) formas.push(`${d.slice(0, 4)}9${d.slice(4)}`); // celular sem 9 -> com 9
+  return formas;
+}
+
 /** Texto simples para o código de queda do WhatsApp (fica registrado em bot_estado.whatsapp_quedas). */
 export function motivoDaQueda(codigo, mensagem = '') {
   const nomes = {
@@ -466,8 +478,13 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
   /** Confere se o número tem WhatsApp e devolve o identificador (jid), ou null. */
   async function resolverJid(telefone55) {
     if (modoTeste) return `${telefone55}@s.whatsapp.net`;
-    const [r] = (await (await socketPronto()).onWhatsApp(telefone55)) || [];
-    return r?.exists ? r.jid : null;
+    // v95 (caso Marcio, 41 9707-7836, 11/12): conta antiga de WhatsApp ainda registrada SEM o nono dígito. O cliente digita
+    // (41) 99707-7836 e o WhatsApp responde "não existe" para o número com 9. Tenta também a outra forma (com/sem o 9).
+    for (const numero of formasDoNumero(telefone55)) {
+      const [r] = (await (await socketPronto()).onWhatsApp(numero)) || [];
+      if (r?.exists) return r.jid;
+    }
+    return null;
   }
 
   /** Envia texto simulando digitação. Devolve o id da mensagem. */

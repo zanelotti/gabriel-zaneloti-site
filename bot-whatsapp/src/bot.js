@@ -1439,6 +1439,16 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
    * Retorna true quando vai responder agora.
    */
   async function devolver(conversaId) {
+    // v95 (caso Marcio): conversa marcada "sem WhatsApp" (o número existia com outra forma do nono dígito). Ao devolver,
+    // confere o número de novo (com e sem o 9) e, se existir, religa a conversa nesse WhatsApp.
+    const atual = typeof store.conversaPorId === 'function' ? await store.conversaPorId(conversaId) : null;
+    if (atual && (!atual.jid || /inválido|não está no WhatsApp/.test(atual.observacao || ''))) {
+      const telefone = normalizarTelefoneBR(atual.telefone);
+      const jid = telefone ? await wa.resolverJid(telefone) : null;
+      if (!jid) throw new Error('esse número continua sem WhatsApp');
+      await store.reabrirConversaNoTelefone(conversaId, telefone, jid, 'ativa');
+      log.info(`[bot] conversa ${conversaId} religada: o número tem WhatsApp (${jid.split('@')[0]}).`);
+    }
     await store.setEstado(conversaId, 'ativa', null);
     falhasResposta.delete(conversaId);
     avisosEspera.delete(conversaId);

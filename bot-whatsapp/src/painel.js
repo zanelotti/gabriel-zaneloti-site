@@ -229,9 +229,7 @@ export function criarPainel({ store, wa, bot, config, conhecimento, conhecimento
     }
     if (cmd.tipo === 'devolver') {
       if (conversa.estado === 'optout') throw new Error('o lead pediu para não receber mensagens');
-      if (conversa.estado === 'encerrada' && /telefone inválido|não está no WhatsApp/.test(conversa.observacao || '')) {
-        throw new Error('essa conversa não tem WhatsApp válido');
-      }
+      // v95: conversa "sem WhatsApp" também pode ser devolvida: a Lia confere o número de novo (bot.devolver).
       await bot.devolver(conversa.id);
       return;
     }
