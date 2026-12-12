@@ -144,11 +144,6 @@ export function msgVouPensar({ lead, nomeContato = '' }) {
   return `${saudacao(nomeDe(lead, nomeContato))} Conseguiu pensar sobre a regularização da sua obra? Qual ponto mais te deixou em dúvida?`;
 }
 
-/** v81: depois do contrato fechado, uma mensagem só pedindo indicação (programa de parceiros). */
-export function msgIndicacao({ lead, nomeContato = '' }) {
-  return `${saudacao(nomeDe(lead, nomeContato))} Fico feliz que deu certo! Conhece mais alguém construindo que precise regularizar o INSS da obra?`;
-}
-
 /**
  * v81: o retorno combinado já está na hora? `retorno` = { data: 'AAAA-MM-DD', periodo }.
  * 'espera' = ainda não chegou o dia (nenhum lembrete sai); 'agora' = manda hoje; null = sem retorno válido.

@@ -4163,36 +4163,17 @@ await teste('v81: "vou pensar" com dia marcado: a ferramenta guarda o dia, nada 
   assert.equal(JSON.parse(ctx.store.estados.retornos_combinados)[c.id], undefined);
 });
 
-await teste('v81: depois de Fechado, um pedido de indicação (24h depois); quem já estava em Fechado não recebe', async () => {
+await teste('v96: a Lia nunca pede indicação e não checa o número de card em Fechado', async () => {
   const ctx = montar();
-  const antigo = lead({ id: 'antigo', whatsapp: '11988887777' });
-  const novo = lead({ id: 'novo', whatsapp: '11977776666' });
-  await abrir(ctx, antigo);
-  await abrir(ctx, novo);
-  ctx.store.leadsFechados = async () => [...ctx.store.leads.values()].filter((x) => x.status === 'fechado');
-  ctx.store.leads.get('antigo').status = 'fechado';
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, '1ª vez: só registra quem já estava em Fechado');
-  ctx.store.leads.get('novo').status = 'fechado';
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0);
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: new Date(AGORA.getTime() + 30 * 3600000) }), 0, 'v92: Fechado sem "Serviço concluído" não pede indicação');
-  ctx.store.leads.get('novo').notas = 'contrato assinado\n[Serviço concluído 11/12]';
-  const cv = ctx.store.conversas.find((x) => x.lead_id === 'novo');
-  cv.estado = 'humano';
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: AGORA }), 0, 'acabou de marcar: espera 24h');
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: new Date(AGORA.getTime() + 25 * 3600000) }), 0, 'v92: conversa com o Gabriel: não manda');
-  // nova tentativa com conversa devolvida à Lia
-  const estado = JSON.parse(ctx.store.estados.indicacoes);
-  estado.feitos = estado.feitos.filter((x) => x !== 'novo');
-  estado.vistos.novo = AGORA.getTime();
-  ctx.store.estados.indicacoes = JSON.stringify(estado);
-  cv.estado = 'ativa';
-  const depois = new Date(AGORA.getTime() + 25 * 3600000);
+  assert.equal(typeof ctx.bot.processarIndicacoes, 'undefined', 'função de indicação apagada');
+  assert.equal(validarSaida('Conhece mais alguém construindo que precise regularizar o INSS da obra?', {}).ok, false);
+  assert.equal(validarSaida('Se puder, me indica para algum amigo.', {}).ok, false);
+  const l = lead({ id: 'fech', whatsapp: '11966665555' });
+  await abrir(ctx, l);
+  const c = await ctx.store.conversaPorLead('fech');
   const antes = ctx.wa.enviados.length;
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: depois }), 1);
-  assert.equal(ctx.wa.enviados.length, antes + 1);
-  assert.match(ctx.wa.enviados.at(-1).texto, /Fico feliz que deu certo! Conhece mais alguém construindo que precise regularizar o INSS da obra\?$/);
-  assert.equal(await ctx.bot.processarIndicacoes({ agora: new Date(depois.getTime() + 3600000) }), 0, 'uma vez só');
-  assert.ok(ctx.wa.enviados.every((m) => !(m.texto.includes('Fico feliz') && m.jid === ctx.store.conversas.find((x) => x.lead_id === 'antigo').jid)));
+  assert.equal(await ctx.bot.checarNumero(c, { ...l, status: 'fechado' }), false);
+  assert.equal(ctx.wa.enviados.length, antes);
 });
 
 await teste('v94: honorário de obra em andamento por mês (parcela mínima R$ 200); na conversa só as parcelas', async () => {

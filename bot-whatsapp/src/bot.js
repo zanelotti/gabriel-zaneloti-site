@@ -10,8 +10,7 @@
  *      Claude e envia. O Claude pode agendar a consultoria, passar para o Gabriel ou encerrar.
  *   4. Se o Gabriel responder à mão numa conversa, o bot se cala nela.
  */
-export const MARCA_SERVICO_CONCLUIDO = '[Serviço concluído';
-import { COLUNAS_COM_ACOMPANHAMENTO, horaDeBrasilia, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgIndicacao, msgChecarNumero, msgReativacao, MARCA_REATIVACAO, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, callManual, proximoFollowup } from './acompanhamento.js';
+import { COLUNAS_COM_ACOMPANHAMENTO, horaDeBrasilia, MAX_FOLLOWUPS, NIVEIS_DESISTIU, msgDesistiuCurta, msgChecarNumero, msgReativacao, MARCA_REATIVACAO, msgRetornoCombinado, msgVouPensar, REGEX_VOU_PENSAR, situacaoDoRetorno, segurarAteOInicio, dentroDaJanelaAutomatica, lembreteDevido, montarFollowup, montarMensagemConsultoria, callManual, proximoFollowup } from './acompanhamento.js';
 import { citouHonorarios, ehDocumentoDoLead, movimentoDaConsultoria, podeMover } from './funil.js';
 import { citouNumerosDoCalculo, dividirMensagens, pediuParar, precisaExplicarNumeros, validarSaida } from './guards.js';
 import { montarAbertura, perguntaDaObra } from './opening.js';
@@ -515,6 +514,7 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
   async function checarNumero(c, lead, { agora = new Date() } = {}) {
     if (parado() || !wa.conectado() || !dentroDaJanelaAutomatica(agora) || foraDaListaTeste(c.telefone)) return false;
     if ((c.observacao || '').startsWith(MARCA_ESPERA) || emAndamento.has(c.id) || timers.has(c.id)) return false;
+    if (!COLUNAS_COM_ACOMPANHAMENTO.includes(lead?.status || 'novo')) return false; // v96: Fechado, Agendamento e Perdido não recebem
     let feitos;
     try {
       feitos = new Set(JSON.parse((await store.lerEstado('checagem_numero')) || '[]'));
@@ -590,64 +590,7 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     return 0;
   }
 
-  /**
-   * v81 (curso Máquina de Vendas, Gabriel 09/12): depois que o card vai para Fechado, UMA mensagem pedindo indicação
-   * (programa de parceiros). Sai 24h depois de a Lia ver o card em Fechado, no horário das mensagens automáticas.
-   * Na primeira vez que roda, os clientes que JÁ estavam em Fechado ficam de fora (não recebem nada).
-   */
-  /** v92: marca que o CRM grava nas anotações quando o Gabriel toca em "Serviço concluído". */
-  const servicoConcluido = (notas) => String(notas || '').includes(MARCA_SERVICO_CONCLUIDO);
-
-  async function processarIndicacoes({ agora = new Date() } = {}) {
-    if (config.followupAtivo === false || parado() || !wa.conectado() || typeof store.leadsFechados !== 'function') return 0;
-    let estado;
-    try {
-      estado = JSON.parse((await store.lerEstado('indicacoes')) || 'null');
-    } catch {
-      estado = null;
-    }
-    const fechados = await store.leadsFechados();
-    if (!estado || typeof estado !== 'object') {
-      await store.gravarEstado('indicacoes', JSON.stringify({ desde: agora.getTime(), vistos: {}, feitos: fechados.map((l) => l.id) }));
-      return 0;
-    }
-    const feitos = new Set(estado.feitos || []);
-    const vistos = estado.vistos || {};
-    let mudou = false;
-    let enviados = 0;
-    for (const lead of fechados) {
-      if (feitos.has(lead.id)) continue;
-      // v92 (Gabriel, 11/12, caso Cleverson): Fechado não quer dizer serviço pronto. A indicação só é pedida depois que o
-      // Gabriel marca "Serviço concluído" no card do CRM (marca nas anotações) e nunca em conversa que está com ele.
-      if (!servicoConcluido(lead.notas)) continue;
-      if (!vistos[lead.id]) {
-        vistos[lead.id] = agora.getTime();
-        mudou = true;
-        continue;
-      }
-      if (agora.getTime() - vistos[lead.id] < 24 * 3600 * 1000 || !dentroDaJanelaAutomatica(agora) || enviados >= 3) continue;
-      feitos.add(lead.id); // uma vez só, mesmo se falhar
-      delete vistos[lead.id];
-      mudou = true;
-      const conversa = await store.conversaPorLead(lead.id);
-      if (!conversa || conversa.estado !== 'ativa' || foraDaListaTeste(conversa.telefone)) {
-        if (conversa?.estado === 'humano') log.info(`[bot] indicação de ${lead.nome || lead.id} não enviada: a conversa está com o Gabriel.`);
-        continue;
-      }
-      const texto = msgIndicacao({ lead, nomeContato: conversa.nome_contato || '' });
-      if (!validarSaida(texto, lead).ok) continue;
-      try {
-        await enviar(conversa, texto);
-        enviados += 1;
-        await store.atualizarLead(lead.id, { nota: 'A Lia pediu indicação depois do contrato fechado.' });
-        log.info(`[bot] pedido de indicação enviado para ${lead.nome || lead.id}`);
-      } catch (e) {
-        log.warn(`[bot] falha ao pedir indicação: ${e.message}`);
-      }
-    }
-    if (mudou) await store.gravarEstado('indicacoes', JSON.stringify({ desde: estado.desde, vistos, feitos: [...feitos].slice(-2000) }));
-    return enviados;
-  }
+  // v96 (Gabriel, 12/12): pedido de indicação automático APAGADO de vez. Card em Fechado não recebe nenhuma mensagem automática.
 
   /**
    * Quadro do CRM x consultoria gratuita: quando a consultoria é marcada, o card vai para "Agendamento"; "Realizado" na aba Agenda
@@ -1511,5 +1454,5 @@ export function criarBot({ store, wa, cerebro, site, notificar, config, log = co
     timers.clear();
   }
 
-  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarIndicacoes, processarReativacoes, checarNumero, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
+  return { processarNovosLeads, processarNovosEbooks, processarNovosParceiros, marcarSemResposta, sincronizarCardsConsultorias, processarFollowups, processarReativacoes, checarNumero, processarConsultorias, aoReceber, aoHumano, responder, assumir, devolver, enviarComoGabriel, retomarPendentes, pararTimers, _dividir: dividirMensagens };
 }

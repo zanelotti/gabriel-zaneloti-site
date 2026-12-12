@@ -43,6 +43,8 @@ const PROIBIDAS = [
   [/qualquer coisa,?\s+(?:estou|fico|estamos|ficamos)\s+(?:à|a)\s+disposi[cç][aã]o/i, '"qualquer coisa estou à disposição" (termine com uma pergunta)'],
   [/\be a[ií],?\s+decidiu\b/i, '"e aí, decidiu?" (cobrança)'],
   [/[uú]ltima chance|\bs[oó] (?:at[eé] )?hoje\b|\bvale (?:s[oó] )?at[eé] hoje\b/i, 'urgência falsa ("última chance", "só hoje"); a única urgência é o valor mantido por 1 semana'],
+  // v96 (Gabriel, 12/12): a Lia nunca pede indicação ("isso eu vou fazer depois").
+  [/\bindica(?:r|ria|ção|ções|cao|coes)\b[^.!?\n]{0,60}\b(?:algu[eé]m|amig\w*|conhecid\w*|vizinh\w*|parente\w*|fam[ií]lia)\b|\b(?:algu[eé]m|amig\w*|conhecid\w*|vizinh\w*)\b[^.!?\n]{0,60}\bindica(?:r|ção|cao)\b|\bconhece (?:mais )?algu[eé]m\b[^.!?\n]{0,60}\b(?:construindo|obra|regulariz\w*)\b|\bme indica\b|\bpode indicar\b/i, 'pedido de indicação (a Lia nunca pede indicação; quem pede é o Gabriel)'],
   [/mensagem do gabriel:/i, 'a marca interna "(Mensagem do Gabriel:)" (ela é só do histórico; escreva só a sua resposta)'],
   [/\b(legal|legais|legalmente|ilegal|ilegais)\b/i, 'palavra "legal"'],
   // "pessoa jurídica" é o termo correto para empresa e pode; o que fica proibido é "jurídico/jurídica" em outro sentido (assessoria jurídica etc.).
