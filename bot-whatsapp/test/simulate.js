@@ -16,7 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarSite } from '../src/site.js';
-import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda, pareceSurda, ignorarNoBaileys, formasDoNumero } from '../src/whatsapp.js';
+import { deveTratarUpsert, horarioDaMensagem, midiaLegivel, motivoDaQueda, pareceSurda, ignorarNoBaileys, formasDoNumero, ackPositivo, ligarConfirmacaoDeStatus } from '../src/whatsapp.js';
 import { limparTranscricao } from '../src/audio.js';
 import { aplicarConfigRemota, configParaLinha, criarControleDePausa, criarPainel, dentroDoHorario, montarConhecimentoDeLinhas } from '../src/painel.js';
 import { criarAprendizado, criarIndiceAprendizado, formatarAprendidos, validarAprendizado } from '../src/aprendizado.js';
@@ -2254,6 +2254,30 @@ await teste('v90: site confere se o número tem WhatsApp (memória de 7 dias, li
   assert.ok(!Object.keys(estados).some((k) => k.startsWith('whatsapp_resposta:a')), 'respostas antigas são limpas');
   const desligado = criarChecador({ store, wa: { conectado: () => false, resolverJid() { throw new Error('x'); } }, log: { info() {}, warn() {} } });
   assert.equal(await desligado.checar('5511912345678'), null, 'WhatsApp fora: não sabe (o site deixa seguir)');
+});
+
+await teste('v97: status (<status> e status@broadcast) recebe confirmação positiva e não vai para o Baileys', async () => {
+  const { EventEmitter } = await import('node:events');
+  const ws = new EventEmitter();
+  const enviados = [];
+  let baileys = 0;
+  ws.on('CB:message', () => { baileys += 1; });
+  const cont = ligarConfirmacaoDeStatus(ws, async (no) => { enviados.push(no); }, { warn() {} });
+  const st = { tag: 'status', attrs: { id: 'AC1', from: 'status@broadcast', type: 'media', participant: '1@lid', offline: '2' } };
+  ws.emit('CB:status,from:status@broadcast', st);
+  ws.emit('CB:status', st);
+  const msgStatus = { tag: 'message', attrs: { id: 'AC2', from: 'status@broadcast', type: 'media', participant: '2@lid' } };
+  ws.emit('CB:message,from:status@broadcast', msgStatus);
+  ws.emit('CB:message', msgStatus);
+  const cliente = { tag: 'message', attrs: { id: 'X1', from: '5511999999999@s.whatsapp.net', type: 'text' } };
+  ws.emit('CB:message', cliente);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(cont.status, 2);
+  assert.equal(baileys, 1, 'só a mensagem do cliente chega ao Baileys');
+  assert.deepEqual(enviados[0], { tag: 'ack', attrs: { id: 'AC1', to: 'status@broadcast', class: 'status', participant: '1@lid', type: 'media' } });
+  assert.equal(enviados[1].attrs.class, 'message');
+  assert.ok(enviados.every((n) => !n.attrs.error), 'confirmação positiva, sem erro');
+  assert.deepEqual(ackPositivo({ tag: 'status', attrs: { id: 'Z', from: 'status@broadcast' } }), { tag: 'ack', attrs: { id: 'Z', to: 'status@broadcast', class: 'status' } });
 });
 
 await teste('v95: número com e sem o nono dígito (conta antiga do WhatsApp, caso Marcio 41 9707-7836)', () => {

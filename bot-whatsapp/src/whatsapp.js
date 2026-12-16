@@ -95,6 +95,43 @@ export function ignorarNoBaileys(jid) {
 }
 
 /**
+ * v97 (16/12, causa real da Lia "surda"; Baileys issue #2858): o WhatsApp passou a mandar os status (stories) dos contatos
+ * como um pacote <status> próprio. O Baileys rc14 não responde a esse pacote; enquanto ele fica sem resposta o WhatsApp
+ * SEGURA as mensagens novas dos clientes e, 50 min depois, derruba a conexão (500 "ack class:status"). E status que chega
+ * como <message> de status@broadcast era recusado (NACK) por causa do shouldIgnoreJid, o que também deixa ele pendente.
+ * Agora todo status/canal recebe uma confirmação POSITIVA na hora e é descartado.
+ */
+export function ackPositivo(node) {
+  const a = node?.attrs || {};
+  const attrs = { id: a.id, to: a.from, class: node?.tag };
+  if (a.participant) attrs.participant = a.participant;
+  if (a.recipient) attrs.recipient = a.recipient;
+  if (a.type) attrs.type = a.type;
+  return { tag: 'ack', attrs };
+}
+
+/** Liga as confirmações de status no socket. `enviar(no)` = sock.sendNode. Devolve quantos status foram confirmados (contador). */
+export function ligarConfirmacaoDeStatus(ws, enviar, log = console) {
+  const cont = { status: 0 };
+  const confirmar = (node) => {
+    cont.status += 1;
+    Promise.resolve()
+      .then(() => enviar(ackPositivo(node)))
+      .catch((e) => log.warn?.(`[whatsapp] não consegui confirmar um status: ${e.message}`));
+  };
+  ws.on('CB:status', confirmar);
+  const emitOriginal = ws.emit;
+  ws.emit = function emitComFiltro(evento, frame, ...resto) {
+    if (typeof evento === 'string' && evento.startsWith('CB:message') && frame?.tag === 'message' && ignorarNoBaileys(frame.attrs?.from)) {
+      if (evento === 'CB:message') confirmar(frame);
+      return true; // não passa para o Baileys (ele recusaria e o status ficaria pendente)
+    }
+    return emitOriginal.call(this, evento, frame, ...resto);
+  };
+  return cont;
+}
+
+/**
  * v95: formas de procurar um celular brasileiro no WhatsApp. Primeiro como veio; depois a outra forma do nono dígito
  * (há contas antigas registradas com 8 dígitos, ex.: 55 41 9707-7836, que não aparecem como 55 41 99707-7836).
  */
@@ -390,6 +427,11 @@ export function criarWhatsApp({ pastaAuth = 'auth', log = console, modoTeste = f
     brutoSemEntregaDesde = null;
     ultimoSinal = Date.now();
     const meuSock = sock;
+    try {
+      ligarConfirmacaoDeStatus(meuSock.ws, (no) => meuSock.sendNode(no), log);
+    } catch (e) {
+      log.warn(`[whatsapp] confirmação de status não ligou: ${e.message}`);
+    }
     try {
       meuSock.ws?.on?.('frame', () => {
         if (sock === meuSock) ultimoSinal = Date.now();
